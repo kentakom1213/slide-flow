@@ -296,7 +296,7 @@ fn changed_slides(project: &Project) -> anyhow::Result<Vec<SlideData>> {
 }
 
 fn update_toc(slides: &[SlideData], quiet: bool) -> anyhow::Result<()> {
-    for slide in slides {
+    for slide in slides.iter().filter(|slide| slide.conf.type_.is_marp()) {
         log::info!("Put index to slide: {}", slide.dir.to_string_lossy());
         let toc = put_index(slide)?;
         if !quiet {
@@ -308,7 +308,7 @@ fn update_toc(slides: &[SlideData], quiet: bool) -> anyhow::Result<()> {
 }
 
 fn update_bib(slides: &[SlideData]) -> anyhow::Result<()> {
-    for slide in slides {
+    for slide in slides.iter().filter(|slide| slide.conf.type_.is_marp()) {
         update_bibliography(slide.clone())?;
     }
 
@@ -551,5 +551,45 @@ fn main() {
     if let Err(e) = res {
         eprintln!("{e}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use slide_flow::{
+        config::{SlideConf, SlideType},
+        slide::Slide,
+    };
+
+    use super::{update_bib, update_toc};
+
+    #[test]
+    fn skips_ipe_slides_when_updating_toc_and_bibliography() {
+        let root = tempfile::tempdir().unwrap();
+        let ipe_contents = "<ipe version=\"70218\"></ipe>\n";
+        std::fs::write(root.path().join("slide.ipe"), ipe_contents).unwrap();
+        let slide = Slide {
+            dir: root.path().to_path_buf(),
+            conf: SlideConf {
+                name: "figure-talk".to_string(),
+                version: 1,
+                secret: None,
+                custom_path: None,
+                draft: None,
+                description: None,
+                title_prefix: None,
+                type_: SlideType::Ipe,
+                bibliography: None,
+                path_strategy: None,
+            },
+        };
+
+        update_toc(std::slice::from_ref(&slide), true).unwrap();
+        update_bib(std::slice::from_ref(&slide)).unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(slide.slide_path()).unwrap(),
+            ipe_contents
+        );
     }
 }
