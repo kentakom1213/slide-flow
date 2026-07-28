@@ -646,7 +646,11 @@ dependencies = [
 
 [[package]]
 name = "slide-flow"
+<<<<<<< HEAD
 version = "0.5.4"
+=======
+version = "0.5.5"
+>>>>>>> refs/remotes/origin/main
 dependencies = [
  "anyhow",
  "askama",
