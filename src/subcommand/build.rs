@@ -15,7 +15,7 @@ use crate::{
         optimize_slide_images, prepare_optimized_markdown, relative_path, ImageRewriteMode,
         OptimizeOptions, OptimizeReport,
     },
-    path::{legacy_file_stems, PublishPlan},
+    path::{canonical_stem, legacy_file_stems, PublishPlan},
     project::Project,
     slide::Slide,
 };
@@ -551,26 +551,15 @@ pub fn copy_ipe_pdf(
     include_latest_alias: bool,
 ) -> anyhow::Result<()> {
     let source_pdf_path = slide.dir.join("slide.pdf");
-    let plan = PublishPlan::for_slide(project, slide);
-
-    for stem in plan.versioned_pdf_stems {
-        let pdf_save_path = project
-            .root_dir
-            .join(&project.conf.output_dir)
-            .join(stem + ".pdf");
-
-        std::fs::copy(&source_pdf_path, &pdf_save_path)?;
+    let mut target_dir = project
+        .root_dir
+        .join(&project.conf.output_dir)
+        .join(canonical_stem(slide));
+    if !include_latest_alias {
+        target_dir.push(format!("v{}", slide.conf.version));
     }
-
-    if include_latest_alias {
-        for file_name in plan.latest_pdf_aliases {
-            let pdf_save_path = project
-                .root_dir
-                .join(&project.conf.output_dir)
-                .join(file_name);
-            std::fs::copy(&source_pdf_path, &pdf_save_path)?;
-        }
-    }
+    std::fs::create_dir_all(&target_dir)?;
+    std::fs::copy(source_pdf_path, target_dir.join("slide.pdf"))?;
 
     Ok(())
 }
@@ -875,7 +864,8 @@ fn optimized_html_images_dir() -> PathBuf {
 #[cfg(test)]
 mod test_build {
     use super::{
-        build_ogp_image_commands, prepare_marp_input, write_alias_redirects, BuildCommand,
+        build_ogp_image_commands, copy_ipe_pdf, prepare_marp_input, write_alias_redirects,
+        BuildCommand,
     };
     use crate::config::{
         BuildConf, ImagesConf, PathStrategy, ProjectConf, SlideConf, SlideType, TemplateConf,
@@ -1116,5 +1106,62 @@ mod test_build {
         assert!(commands
             .into_iter()
             .all(|command| matches!(command, BuildCommand::OGPImage { .. })));
+    }
+
+    #[test]
+    fn copy_ipe_pdf_writes_to_the_canonical_slide_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let latest_dir = root.path().join("src/figure-talk");
+        let archived_dir = latest_dir.join("v1");
+        std::fs::create_dir_all(&archived_dir).unwrap();
+        std::fs::write(latest_dir.join("slide.pdf"), "latest").unwrap();
+        std::fs::write(archived_dir.join("slide.pdf"), "archived").unwrap();
+        let project = Project {
+            root_dir: root.path().to_path_buf(),
+            conf: ProjectConf {
+                name: "demo".to_string(),
+                author: "author".to_string(),
+                base_url: "https://example.com".to_string(),
+                output_dir: "docs".to_string(),
+                template: TemplateConf::default(),
+                build: BuildConf::default(),
+                images: ImagesConf::default(),
+            },
+            slides: vec![],
+        };
+        let latest = Slide {
+            dir: latest_dir,
+            conf: SlideConf {
+                name: "figure-talk".to_string(),
+                version: 2,
+                secret: Some("uuid".to_string()),
+                custom_path: None,
+                draft: None,
+                description: None,
+                title_prefix: None,
+                type_: SlideType::Ipe,
+                bibliography: None,
+                path_strategy: None,
+            },
+        };
+        let archived = Slide {
+            dir: archived_dir,
+            conf: SlideConf {
+                version: 1,
+                ..latest.conf.clone()
+            },
+        };
+
+        copy_ipe_pdf(&project, &latest, true).unwrap();
+        copy_ipe_pdf(&project, &archived, false).unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("docs/uuid/slide.pdf")).unwrap(),
+            "latest"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("docs/uuid/v1/slide.pdf")).unwrap(),
+            "archived"
+        );
     }
 }
