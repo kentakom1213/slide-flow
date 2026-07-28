@@ -1,6 +1,6 @@
 [package]
 name = "slide-flow"
-version = "0.5.8"
+version = "0.5.9"
 description = "A CLI tool for managing Marp markdown slide presentations."
 authors = ["Kenta Komoto"]
 license = "MIT"

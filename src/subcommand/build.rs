@@ -15,7 +15,7 @@ use crate::{
         optimize_slide_images, prepare_optimized_markdown, relative_path, ImageRewriteMode,
         OptimizeOptions, OptimizeReport,
     },
-    path::{canonical_stem, legacy_file_stems, PublishPlan},
+    path::{legacy_file_stems, PublishPlan},
     project::Project,
     slide::Slide,
 };
@@ -551,15 +551,25 @@ pub fn copy_ipe_pdf(
     include_latest_alias: bool,
 ) -> anyhow::Result<()> {
     let source_pdf_path = slide.dir.join("slide.pdf");
-    let mut target_dir = project
+    let output_dir = project
         .root_dir
         .join(&project.conf.output_dir)
-        .join(canonical_stem(slide));
-    if !include_latest_alias {
-        target_dir.push(format!("v{}", slide.conf.version));
+        .to_path_buf();
+    std::fs::create_dir_all(&output_dir)?;
+    let plan = PublishPlan::for_slide(project, slide);
+
+    for stem in plan.versioned_pdf_stems {
+        std::fs::copy(
+            &source_pdf_path,
+            output_dir.join(stem).with_extension("pdf"),
+        )?;
     }
-    std::fs::create_dir_all(&target_dir)?;
-    std::fs::copy(source_pdf_path, target_dir.join("slide.pdf"))?;
+
+    if include_latest_alias {
+        for file_name in plan.latest_pdf_aliases {
+            std::fs::copy(&source_pdf_path, output_dir.join(file_name))?;
+        }
+    }
 
     Ok(())
 }
@@ -727,7 +737,10 @@ pub fn write_ipe_redirects(
         return Ok(());
     }
 
-    let latest_pdf_url = absolute_url(project, &format!("{}/slide.pdf", plan.canonical_stem));
+    let latest_pdf_url = absolute_url(
+        project,
+        &format!("{}_v{}.pdf", plan.canonical_stem, slide.conf.version),
+    );
     write_ipe_redirect(
         project,
         &format!("{}/pdf/index.html", plan.canonical_stem),
@@ -748,10 +761,7 @@ pub fn write_ipe_redirects(
 
         let version_pdf_url = absolute_url(
             project,
-            &format!(
-                "{}/v{}/slide.pdf",
-                plan.canonical_stem, version.conf.version
-            ),
+            &format!("{}_v{}.pdf", plan.canonical_stem, version.conf.version),
         );
         write_ipe_redirect(
             project,
@@ -1256,7 +1266,7 @@ mod test_build {
     }
 
     #[test]
-    fn copy_ipe_pdf_writes_to_the_canonical_slide_directory() {
+    fn copy_ipe_pdf_writes_to_marp_compatible_pdf_paths() {
         let root = tempfile::tempdir().unwrap();
         let latest_dir = root.path().join("src/figure-talk");
         let archived_dir = latest_dir.join("v1");
@@ -1303,11 +1313,11 @@ mod test_build {
         copy_ipe_pdf(&project, &archived, false).unwrap();
 
         assert_eq!(
-            std::fs::read_to_string(root.path().join("docs/uuid/slide.pdf")).unwrap(),
+            std::fs::read_to_string(root.path().join("docs/uuid_v2.pdf")).unwrap(),
             "latest"
         );
         assert_eq!(
-            std::fs::read_to_string(root.path().join("docs/uuid/v1/slide.pdf")).unwrap(),
+            std::fs::read_to_string(root.path().join("docs/uuid_v1.pdf")).unwrap(),
             "archived"
         );
     }
@@ -1365,8 +1375,8 @@ mod test_build {
         let alias = std::fs::read_to_string(root.path().join("docs/talks/pdf/index.html")).unwrap();
 
         assert!(canonical.contains("https://example.com/slides/uuid/pdf/"));
-        assert!(canonical_pdf.contains("https://example.com/slides/uuid/slide.pdf"));
-        assert!(canonical_version.contains("https://example.com/slides/uuid/v1/slide.pdf"));
+        assert!(canonical_pdf.contains("https://example.com/slides/uuid_v2.pdf"));
+        assert!(canonical_version.contains("https://example.com/slides/uuid_v1.pdf"));
         assert!(alias.contains("https://example.com/slides/uuid/pdf/"));
         assert!(!canonical.contains("og:image"));
         assert!(!canonical.contains("twitter:image"));
