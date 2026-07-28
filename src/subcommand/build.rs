@@ -727,11 +727,17 @@ pub fn write_ipe_redirects(
         return Ok(());
     }
 
-    let latest_url = absolute_url(project, &format!("{}/slide.pdf", plan.canonical_stem));
+    let latest_pdf_url = absolute_url(project, &format!("{}/slide.pdf", plan.canonical_stem));
+    write_ipe_redirect(
+        project,
+        &format!("{}/pdf/index.html", plan.canonical_stem),
+        &latest_pdf_url,
+        slide,
+    )?;
     write_ipe_redirect(
         project,
         &format!("{}/index.html", plan.canonical_stem),
-        &latest_url,
+        &absolute_url(project, &format!("{}/pdf/", plan.canonical_stem)),
         slide,
     )?;
 
@@ -740,7 +746,7 @@ pub fn write_ipe_redirects(
             continue;
         }
 
-        let version_url = absolute_url(
+        let version_pdf_url = absolute_url(
             project,
             &format!(
                 "{}/v{}/slide.pdf",
@@ -750,10 +756,22 @@ pub fn write_ipe_redirects(
         write_ipe_redirect(
             project,
             &format!(
+                "{}/pdf/v{}/index.html",
+                plan.canonical_stem, version.conf.version
+            ),
+            &version_pdf_url,
+            version,
+        )?;
+        write_ipe_redirect(
+            project,
+            &format!(
                 "{}/v{}/index.html",
                 plan.canonical_stem, version.conf.version
             ),
-            &version_url,
+            &absolute_url(
+                project,
+                &format!("{}/pdf/v{}/", plan.canonical_stem, version.conf.version),
+            ),
             version,
         )?;
     }
@@ -763,6 +781,12 @@ pub fn write_ipe_redirects(
             project,
             &format!("{alias}/index.html"),
             &absolute_url(project, &format!("{}/", plan.canonical_stem)),
+            slide,
+        )?;
+        write_ipe_redirect(
+            project,
+            &format!("{alias}/pdf/index.html"),
+            &absolute_url(project, &format!("{}/pdf/", plan.canonical_stem)),
             slide,
         )?;
 
@@ -777,6 +801,15 @@ pub fn write_ipe_redirects(
                 &absolute_url(
                     project,
                     &format!("{}/v{}/", plan.canonical_stem, version.conf.version),
+                ),
+                version,
+            )?;
+            write_ipe_redirect(
+                project,
+                &format!("{alias}/pdf/v{}/index.html", version.conf.version),
+                &absolute_url(
+                    project,
+                    &format!("{}/pdf/v{}/", plan.canonical_stem, version.conf.version),
                 ),
                 version,
             )?;
@@ -1325,13 +1358,16 @@ mod test_build {
         write_ipe_redirects(&project, &latest, &[archived]).unwrap();
 
         let canonical = std::fs::read_to_string(root.path().join("docs/uuid/index.html")).unwrap();
+        let canonical_pdf =
+            std::fs::read_to_string(root.path().join("docs/uuid/pdf/index.html")).unwrap();
         let canonical_version =
-            std::fs::read_to_string(root.path().join("docs/uuid/v1/index.html")).unwrap();
-        let alias = std::fs::read_to_string(root.path().join("docs/talks/index.html")).unwrap();
+            std::fs::read_to_string(root.path().join("docs/uuid/pdf/v1/index.html")).unwrap();
+        let alias = std::fs::read_to_string(root.path().join("docs/talks/pdf/index.html")).unwrap();
 
-        assert!(canonical.contains("https://example.com/slides/uuid/slide.pdf"));
+        assert!(canonical.contains("https://example.com/slides/uuid/pdf/"));
+        assert!(canonical_pdf.contains("https://example.com/slides/uuid/slide.pdf"));
         assert!(canonical_version.contains("https://example.com/slides/uuid/v1/slide.pdf"));
-        assert!(alias.contains("https://example.com/slides/uuid/"));
+        assert!(alias.contains("https://example.com/slides/uuid/pdf/"));
         assert!(!canonical.contains("og:image"));
         assert!(!canonical.contains("twitter:image"));
     }
