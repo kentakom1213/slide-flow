@@ -18,6 +18,7 @@ use slide_flow::{
             build, build_html_commands_with_options, build_ogp_image_commands_with_options,
             build_pdf_commands_with_options, build_pdf_latest_alias_commands_with_options,
             copy_images_html_with_options, copy_ipe_pdf, write_alias_redirects,
+            write_ipe_redirects,
         },
         index::put_index,
         init::init,
@@ -398,10 +399,13 @@ fn build_slides(project: &Project, slides: &[SlideData], concurrent: usize, opti
             if let Err(e) = copy_ipe_pdf(project, target_slide, true) {
                 log::error!("Failed to pdf: {}", e);
             }
-            for archived in archived_slides {
-                if let Err(e) = copy_ipe_pdf(project, &archived, false) {
+            for archived in &archived_slides {
+                if let Err(e) = copy_ipe_pdf(project, archived, false) {
                     log::error!("Failed to archived pdf: {}", e);
                 }
+            }
+            if let Err(e) = write_ipe_redirects(project, target_slide, &archived_slides) {
+                log::error!("Failed to write Ipe redirects: {}", e);
             }
             log::info!("Copy PDF: {}", target_slide.dir.to_string_lossy());
             continue;

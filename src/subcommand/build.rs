@@ -716,6 +716,76 @@ pub fn write_alias_redirects(
     Ok(())
 }
 
+/// write redirect pages for an Ipe PDF slide
+pub fn write_ipe_redirects(
+    project: &Project,
+    slide: &Slide,
+    archived_slides: &[Slide],
+) -> anyhow::Result<()> {
+    let plan = PublishPlan::for_slide(project, slide);
+    if plan.strategy != PathStrategy::CanonicalWithRedirects || slide.conf.draft.unwrap_or(false) {
+        return Ok(());
+    }
+
+    let latest_url = absolute_url(project, &format!("{}/slide.pdf", plan.canonical_stem));
+    write_ipe_redirect(
+        project,
+        &format!("{}/index.html", plan.canonical_stem),
+        &latest_url,
+        slide,
+    )?;
+
+    for version in archived_slides.iter().chain(std::iter::once(slide)) {
+        if version.conf.draft.unwrap_or(false) {
+            continue;
+        }
+
+        let version_url = absolute_url(
+            project,
+            &format!(
+                "{}/v{}/slide.pdf",
+                plan.canonical_stem, version.conf.version
+            ),
+        );
+        write_ipe_redirect(
+            project,
+            &format!(
+                "{}/v{}/index.html",
+                plan.canonical_stem, version.conf.version
+            ),
+            &version_url,
+            version,
+        )?;
+    }
+
+    for alias in &plan.alias_stems {
+        write_ipe_redirect(
+            project,
+            &format!("{alias}/index.html"),
+            &absolute_url(project, &format!("{}/", plan.canonical_stem)),
+            slide,
+        )?;
+
+        for version in archived_slides.iter().chain(std::iter::once(slide)) {
+            if version.conf.draft.unwrap_or(false) {
+                continue;
+            }
+
+            write_ipe_redirect(
+                project,
+                &format!("{alias}/v{}/index.html", version.conf.version),
+                &absolute_url(
+                    project,
+                    &format!("{}/v{}/", plan.canonical_stem, version.conf.version),
+                ),
+                version,
+            )?;
+        }
+    }
+
+    Ok(())
+}
+
 fn write_redirect(
     project: &Project,
     relative_path: &str,
@@ -736,6 +806,25 @@ fn write_redirect(
         output_path,
         redirect_html(project, slide, target_url, og_image_url),
     )?;
+    Ok(())
+}
+
+fn write_ipe_redirect(
+    project: &Project,
+    relative_path: &str,
+    target_url: &str,
+    slide: &Slide,
+) -> anyhow::Result<()> {
+    let output_path = project
+        .root_dir
+        .join(&project.conf.output_dir)
+        .join(relative_path);
+
+    if let Some(parent) = output_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+
+    std::fs::write(output_path, ipe_redirect_html(slide, target_url))?;
     Ok(())
 }
 
@@ -766,6 +855,31 @@ fn redirect_html(project: &Project, slide: &Slide, target_url: &str, og_image_ur
     <meta name="twitter:title" content="{title}" />
     <meta name="twitter:description" content="{description}" />
     <meta name="twitter:image" content="{og_image}" />
+    <script>location.replace("{js_target}");</script>
+  </head>
+  <body>
+    <p>Redirecting to <a href="{target}">{target}</a></p>
+  </body>
+</html>
+"#
+    )
+}
+
+fn ipe_redirect_html(slide: &Slide, target_url: &str) -> String {
+    let title = html_escape(&slide.conf.name);
+    let description = html_escape(&slide.conf.description.clone().unwrap_or_default());
+    let target = html_escape(target_url);
+    let js_target = js_string_escape(target_url);
+
+    format!(
+        r#"<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <title>{title}</title>
+    <link rel="canonical" href="{target}" />
+    <meta http-equiv="refresh" content="0; url={target}" />
+    <meta name="description" content="{description}" />
     <script>location.replace("{js_target}");</script>
   </head>
   <body>
@@ -865,7 +979,7 @@ fn optimized_html_images_dir() -> PathBuf {
 mod test_build {
     use super::{
         build_ogp_image_commands, copy_ipe_pdf, prepare_marp_input, write_alias_redirects,
-        BuildCommand,
+        write_ipe_redirects, BuildCommand,
     };
     use crate::config::{
         BuildConf, ImagesConf, PathStrategy, ProjectConf, SlideConf, SlideType, TemplateConf,
@@ -1163,5 +1277,62 @@ mod test_build {
             std::fs::read_to_string(root.path().join("docs/uuid/v1/slide.pdf")).unwrap(),
             "archived"
         );
+    }
+
+    #[test]
+    fn write_ipe_redirects_creates_canonical_and_alias_pages_without_ogp() {
+        let root = tempfile::tempdir().unwrap();
+        let project = Project {
+            root_dir: root.path().to_path_buf(),
+            conf: ProjectConf {
+                name: "demo".to_string(),
+                author: "author".to_string(),
+                base_url: "https://example.com/slides/".to_string(),
+                output_dir: "docs".to_string(),
+                template: TemplateConf::default(),
+                build: BuildConf {
+                    theme_dir: ".marp/themes".to_string(),
+                    marp_binary: "marp".to_string(),
+                    path_strategy: PathStrategy::CanonicalWithRedirects,
+                },
+                images: ImagesConf::default(),
+            },
+            slides: vec![],
+        };
+        let latest = Slide {
+            dir: root.path().join("src/figure-talk"),
+            conf: SlideConf {
+                name: "figure-talk".to_string(),
+                version: 2,
+                secret: Some("uuid".to_string()),
+                custom_path: Some(vec!["talks".to_string()]),
+                draft: None,
+                description: Some("A figure talk".to_string()),
+                title_prefix: None,
+                type_: SlideType::Ipe,
+                bibliography: None,
+                path_strategy: None,
+            },
+        };
+        let archived = Slide {
+            dir: latest.dir.join("v1"),
+            conf: SlideConf {
+                version: 1,
+                ..latest.conf.clone()
+            },
+        };
+
+        write_ipe_redirects(&project, &latest, &[archived]).unwrap();
+
+        let canonical = std::fs::read_to_string(root.path().join("docs/uuid/index.html")).unwrap();
+        let canonical_version =
+            std::fs::read_to_string(root.path().join("docs/uuid/v1/index.html")).unwrap();
+        let alias = std::fs::read_to_string(root.path().join("docs/talks/index.html")).unwrap();
+
+        assert!(canonical.contains("https://example.com/slides/uuid/slide.pdf"));
+        assert!(canonical_version.contains("https://example.com/slides/uuid/v1/slide.pdf"));
+        assert!(alias.contains("https://example.com/slides/uuid/"));
+        assert!(!canonical.contains("og:image"));
+        assert!(!canonical.contains("twitter:image"));
     }
 }
