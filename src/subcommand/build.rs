@@ -423,6 +423,7 @@ pub fn build_html_commands_with_options<'a>(
             .arg(&project.conf.author)
             .arg("--description")
             .arg(slide.conf.description.clone().unwrap_or_default())
+            .arg("--bespoke.osc=false")
             .arg(&input_path);
 
         cmd
