@@ -78,8 +78,7 @@ fn runner() -> anyhow::Result<()> {
             no_optimize_images,
         } => {
             let slides = resolve_required_targets(&project, &targets)?;
-            build_slides(&project, &slides, concurrent, !no_optimize_images);
-            Ok(())
+            build_slides(&project, &slides, concurrent, !no_optimize_images)
         }
         Prepare {
             targets,
@@ -342,7 +341,7 @@ fn prepare(project: &Project, slides: &[SlideData], options: PrepareOptions) -> 
         update_bib(slides)?;
     }
     if options.build {
-        build_slides(project, slides, options.concurrent, options.optimize_images);
+        build_slides(project, slides, options.concurrent, options.optimize_images)?;
         prune_stale_outputs(project, true)?;
     }
 
@@ -379,15 +378,22 @@ fn display_project_path(project: &Project, path: &Path) -> String {
         .to_string()
 }
 
-fn build_slides(project: &Project, slides: &[SlideData], concurrent: usize, optimize_images: bool) {
+fn build_slides(
+    project: &Project,
+    slides: &[SlideData],
+    concurrent: usize,
+    optimize_images: bool,
+) -> anyhow::Result<()> {
     let optimize_options = OptimizeOptions {
         dry_run: false,
         force: false,
     };
     let mut cmds = vec![];
+    let mut preparation_failed = false;
 
     for target_slide in slides {
         let Ok(archived_slides) = project.get_archived_slides(target_slide) else {
+            preparation_failed = true;
             log::error!(
                 "Failed to load archived slide versions: {}",
                 target_slide.dir.to_string_lossy()
@@ -397,14 +403,17 @@ fn build_slides(project: &Project, slides: &[SlideData], concurrent: usize, opti
 
         if target_slide.conf.type_.is_ipe() {
             if let Err(e) = copy_ipe_pdf(project, target_slide, true) {
+                preparation_failed = true;
                 log::error!("Failed to pdf: {}", e);
             }
             for archived in &archived_slides {
                 if let Err(e) = copy_ipe_pdf(project, archived, false) {
+                    preparation_failed = true;
                     log::error!("Failed to archived pdf: {}", e);
                 }
             }
             if let Err(e) = write_ipe_redirects(project, target_slide, &archived_slides) {
+                preparation_failed = true;
                 log::error!("Failed to write Ipe redirects: {}", e);
             }
             log::info!("Copy PDF: {}", target_slide.dir.to_string_lossy());
@@ -412,6 +421,7 @@ fn build_slides(project: &Project, slides: &[SlideData], concurrent: usize, opti
         }
 
         if let Err(e) = copy_images_html_with_options(project, target_slide, optimize_images) {
+            preparation_failed = true;
             log::error!("Failed to copy images: {}", e);
             continue;
         }
@@ -424,6 +434,7 @@ fn build_slides(project: &Project, slides: &[SlideData], concurrent: usize, opti
         ) {
             Ok(build_cmds) => cmds.extend(build_cmds),
             Err(e) => {
+                preparation_failed = true;
                 log::error!("Failed to prepare HTML build: {}", e);
                 continue;
             }
@@ -437,6 +448,7 @@ fn build_slides(project: &Project, slides: &[SlideData], concurrent: usize, opti
         ) {
             Ok(build_cmds) => cmds.extend(build_cmds),
             Err(e) => {
+                preparation_failed = true;
                 log::error!("Failed to prepare PDF build: {}", e);
                 continue;
             }
@@ -450,6 +462,7 @@ fn build_slides(project: &Project, slides: &[SlideData], concurrent: usize, opti
         ) {
             Ok(build_cmds) => cmds.extend(build_cmds),
             Err(e) => {
+                preparation_failed = true;
                 log::error!("Failed to prepare latest PDF build: {}", e);
                 continue;
             }
@@ -463,6 +476,7 @@ fn build_slides(project: &Project, slides: &[SlideData], concurrent: usize, opti
         ) {
             Ok(build_cmds) => cmds.extend(build_cmds),
             Err(e) => {
+                preparation_failed = true;
                 log::error!("Failed to prepare OGP image build: {}", e);
                 continue;
             }
@@ -482,6 +496,7 @@ fn build_slides(project: &Project, slides: &[SlideData], concurrent: usize, opti
                     if let Err(e) =
                         copy_images_html_with_options(project, &archived, optimize_images)
                     {
+                        preparation_failed = true;
                         log::error!(
                             "Failed to copy archived images {}: {}",
                             archived.dir.to_string_lossy(),
@@ -498,6 +513,7 @@ fn build_slides(project: &Project, slides: &[SlideData], concurrent: usize, opti
                     ) {
                         Ok(archived_cmds) => cmds.extend(archived_cmds),
                         Err(e) => {
+                            preparation_failed = true;
                             log::error!(
                                 "Failed to prepare archived HTML build {}: {}",
                                 archived.dir.to_string_lossy(),
@@ -514,6 +530,7 @@ fn build_slides(project: &Project, slides: &[SlideData], concurrent: usize, opti
                     ) {
                         Ok(archived_cmds) => cmds.extend(archived_cmds),
                         Err(e) => {
+                            preparation_failed = true;
                             log::error!(
                                 "Failed to prepare archived OGP image build {}: {}",
                                 archived.dir.to_string_lossy(),
@@ -531,6 +548,7 @@ fn build_slides(project: &Project, slides: &[SlideData], concurrent: usize, opti
                 ) {
                     Ok(archived_cmds) => cmds.extend(archived_cmds),
                     Err(e) => {
+                        preparation_failed = true;
                         log::error!(
                             "Failed to prepare archived PDF build {}: {}",
                             archived.dir.to_string_lossy(),
@@ -542,11 +560,16 @@ fn build_slides(project: &Project, slides: &[SlideData], concurrent: usize, opti
         }
 
         if let Err(e) = write_alias_redirects(project, target_slide, &archived_slides) {
+            preparation_failed = true;
             log::error!("Failed to write alias redirects: {}", e);
         }
     }
 
-    build(cmds.into_iter(), concurrent);
+    build(cmds.into_iter(), concurrent)?;
+    if preparation_failed {
+        anyhow::bail!("one or more build preparation steps failed");
+    }
+    Ok(())
 }
 
 fn main() {

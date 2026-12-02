@@ -58,9 +58,12 @@ pub enum BuildCommand {
 }
 
 /// run build commands
-pub fn build(commands: impl Iterator<Item = BuildCommand>, max_concurrent: usize) {
+pub fn build(
+    commands: impl Iterator<Item = BuildCommand>,
+    max_concurrent: usize,
+) -> anyhow::Result<()> {
     // initialize tokio runtime
-    let runtime = Runtime::new().unwrap();
+    let runtime = Runtime::new()?;
 
     // run build commands parallelly
     runtime.block_on(async {
@@ -100,6 +103,7 @@ pub fn build(commands: impl Iterator<Item = BuildCommand>, max_concurrent: usize
                 tokio::spawn(async move {
                     let _permit = semaphore.acquire_owned().await.unwrap();
 
+                    let command_debug = format!("{command:?}");
                     let output = command.output().await;
 
                     if let Some(path) = temp_input {
@@ -112,33 +116,53 @@ pub fn build(commands: impl Iterator<Item = BuildCommand>, max_concurrent: usize
                         }
                     }
 
-                    match output {
-                        Ok(_) => {
+                    let error = match output {
+                        Ok(output) if output.status.success() => {
                             log::info!(
                                 "build {}: {} ... {}",
                                 build_type,
                                 dir.to_string_lossy(),
                                 "done".green()
                             );
+                            return true;
                         }
-                        Err(e) => {
-                            log::error!(
-                                "build {}: {} ... {}",
-                                build_type,
-                                dir.to_string_lossy(),
-                                "failed".red()
-                            );
-                            log::error!("error: {}", e);
+                        Ok(output) => {
+                            let stderr = String::from_utf8_lossy(&output.stderr);
+                            format!("{}\n{}", output.status, stderr.trim_end())
                         }
-                    }
+                        Err(e) => e.to_string(),
+                    };
+
+                    log::error!(
+                        "build {}: {} ... {}",
+                        build_type,
+                        dir.to_string_lossy(),
+                        "failed".red()
+                    );
+                    log::error!("command: {}", command_debug);
+                    log::error!("error: {}", error);
+                    false
                 })
             })
             .collect();
 
+        let mut failures = 0;
         for handle in handles {
-            handle.await.unwrap();
+            match handle.await {
+                Ok(true) => {}
+                Ok(false) => failures += 1,
+                Err(e) => {
+                    log::error!("build task failed: {}", e);
+                    failures += 1;
+                }
+            }
         }
-    });
+
+        if failures > 0 {
+            anyhow::bail!("{failures} build command(s) failed");
+        }
+        Ok(())
+    })
 }
 
 #[cfg(test)]
@@ -1022,7 +1046,7 @@ fn optimized_html_images_dir() -> PathBuf {
 #[cfg(test)]
 mod test_build {
     use super::{
-        build_ogp_image_commands, copy_ipe_pdf, prepare_marp_input, write_alias_redirects,
+        build, build_ogp_image_commands, copy_ipe_pdf, prepare_marp_input, write_alias_redirects,
         write_ipe_redirects, BuildCommand,
     };
     use crate::config::{
@@ -1217,6 +1241,55 @@ mod test_build {
         assert!(canonical_pdf_v2_html.contains(
             r#"<meta property="og:image" content="https://example.com/slides/uuid/v2/ogp.png" />"#
         ));
+    }
+
+    fn test_build_command(command: tokio::process::Command) -> BuildCommand {
+        BuildCommand::OGPImage {
+            dir: std::path::PathBuf::from("test-slide"),
+            command,
+            conf: toml::from_str("name = \"test\"\nversion = 1").unwrap(),
+            temp_input: None,
+        }
+    }
+
+    #[test]
+    fn build_reports_missing_executable() {
+        let dir = tempfile::tempdir().unwrap();
+        let command = tokio::process::Command::new(dir.path().join("missing-executable"));
+        let result = build(std::iter::once(test_build_command(command)), 1);
+        assert!(result.is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn build_reports_nonzero_exit_status() {
+        let mut command = tokio::process::Command::new("sh");
+        command.args(["-c", "echo render-failed >&2; exit 7"]);
+        let result = build(std::iter::once(test_build_command(command)), 1);
+        assert!(result.is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn build_waits_for_remaining_commands_after_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("finished");
+        let missing = tokio::process::Command::new(dir.path().join("missing-executable"));
+        let mut successful = tokio::process::Command::new("sh");
+        successful
+            .args(["-c", "touch \"$1\"", "sh"])
+            .arg(&marker);
+        let commands = [test_build_command(missing), test_build_command(successful)];
+        assert!(build(commands.into_iter(), 1).is_err());
+        assert!(marker.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn build_accepts_zero_exit_status() {
+        let mut command = tokio::process::Command::new("sh");
+        command.args(["-c", "exit 0"]);
+        assert!(build(std::iter::once(test_build_command(command)), 1).is_ok());
     }
 
     #[test]
