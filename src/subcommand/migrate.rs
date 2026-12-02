@@ -179,8 +179,7 @@ fn build_artifacts(project: &Project, slide: &Slide, concurrent: usize) -> anyho
         }
     }
 
-    build(cmds.into_iter(), concurrent);
-    Ok(())
+    build(cmds.into_iter(), concurrent)
 }
 
 fn remove_legacy_artifacts(project: &Project, slide: &Slide) -> anyhow::Result<()> {
