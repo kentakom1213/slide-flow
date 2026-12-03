@@ -546,7 +546,7 @@ fn build_slides(
             Entry {
                 input,
                 output: output_digest,
-                assets: Some(rendered_assets.remove(root).unwrap_or_default()),
+                assets: Some(rendered_assets.remove(root).ok_or_else(|| anyhow::anyhow!("missing asset inventory for {}", root.display()))?),
             },
         );
     }
