@@ -19,8 +19,8 @@ use slide_flow::{
         bib::update_bibliography,
         build::{
             build_html_commands_with_options, build_ogp_image_commands_with_options,
-            build_pdf_commands_with_options, build_pdf_latest_alias_commands_with_options,
-            copy_images_html_with_options, copy_ipe_pdf, write_alias_redirects,
+            build_pdf_artifacts_with_options, build_pdf_commands_with_options,
+            copy_images_and_collect_assets, copy_ipe_pdf, write_alias_redirects,
             write_ipe_redirects,
         },
         index::put_index,
@@ -37,7 +37,7 @@ use slide_flow::{
     },
 };
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     io::Write,
     path::{Path, PathBuf},
     process::Command,
@@ -522,7 +522,8 @@ fn build_slides(
     let staged = transaction.staged_project(project)?;
     let stage_output = staged.root_dir.join(&staged.conf.output_dir);
     publication.clear_selected_files(&stage_output, &dirty)?;
-    render_slides(&staged, &dirty, &mut session, concurrent, optimize_images)?;
+    let mut rendered_assets =
+        render_slides(&staged, &dirty, &mut session, concurrent, optimize_images)?;
     write_project_index(&staged)?;
     publication.reconcile(&stage_output)?;
 
@@ -546,8 +547,24 @@ fn build_slides(
             Entry {
                 input,
                 output: output_digest,
+                assets: Some(rendered_assets.remove(root).ok_or_else(|| {
+                    anyhow::anyhow!("missing asset inventory for {}", root.display())
+                })?),
             },
         );
+    }
+    // Only prune once every active output has a trustworthy asset inventory.
+    if next.slides.len() == inputs.slides.len()
+        && next.slides.values().all(|entry| entry.assets.is_some())
+    {
+        let assets: BTreeSet<_> = next
+            .slides
+            .values()
+            .filter_map(|entry| entry.assets.as_ref())
+            .flatten()
+            .cloned()
+            .collect();
+        slide_flow::images::reconcile_public_assets(&stage_output, &assets)?;
     }
     next.shared = tree_digest(&stage_output.join("images"))?;
     next.snapshot = tree_digest(&stage_output)?;
@@ -564,7 +581,8 @@ fn render_slides(
     session: &mut BuildSession,
     concurrent: usize,
     optimize_images: bool,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<BTreeMap<PathBuf, BTreeSet<String>>> {
+    let mut assets = BTreeMap::new();
     let slides = project
         .slides
         .iter()
@@ -580,6 +598,9 @@ fn render_slides(
         if target_slide.conf.draft.unwrap_or(false) {
             continue;
         }
+        let slide_assets = assets
+            .entry(target_slide.dir.clone())
+            .or_insert_with(BTreeSet::new);
         let Ok(archived_slides) = project.get_archived_slides(target_slide) else {
             preparation_failed = true;
             log::error!(
@@ -608,10 +629,13 @@ fn render_slides(
             continue;
         }
 
-        if let Err(e) = copy_images_html_with_options(project, target_slide, optimize_images) {
-            preparation_failed = true;
-            log::error!("Failed to copy images: {}", e);
-            continue;
+        match copy_images_and_collect_assets(project, target_slide, optimize_images) {
+            Ok(names) => slide_assets.extend(names),
+            Err(e) => {
+                preparation_failed = true;
+                log::error!("Failed to copy images: {}", e);
+                continue;
+            }
         }
 
         match build_html_commands_with_options(
@@ -628,7 +652,7 @@ fn render_slides(
             }
         }
 
-        match build_pdf_commands_with_options(
+        match build_pdf_artifacts_with_options(
             project,
             target_slide,
             &optimize_options,
@@ -638,20 +662,6 @@ fn render_slides(
             Err(e) => {
                 preparation_failed = true;
                 log::error!("Failed to prepare PDF build: {}", e);
-                continue;
-            }
-        }
-
-        match build_pdf_latest_alias_commands_with_options(
-            project,
-            target_slide,
-            &optimize_options,
-            optimize_images,
-        ) {
-            Ok(build_cmds) => cmds.extend(build_cmds),
-            Err(e) => {
-                preparation_failed = true;
-                log::error!("Failed to prepare latest PDF build: {}", e);
                 continue;
             }
         }
@@ -684,16 +694,17 @@ fn render_slides(
 
             if archived.conf.type_.is_marp() {
                 if build_archived_html {
-                    if let Err(e) =
-                        copy_images_html_with_options(project, &archived, optimize_images)
-                    {
-                        preparation_failed = true;
-                        log::error!(
-                            "Failed to copy archived images {}: {}",
-                            archived.dir.to_string_lossy(),
-                            e
-                        );
-                        continue;
+                    match copy_images_and_collect_assets(project, &archived, optimize_images) {
+                        Ok(names) => slide_assets.extend(names),
+                        Err(e) => {
+                            preparation_failed = true;
+                            log::error!(
+                                "Failed to copy archived images {}: {}",
+                                archived.dir.display(),
+                                e
+                            );
+                            continue;
+                        }
                     }
 
                     match build_html_commands_with_options(
@@ -760,7 +771,7 @@ fn render_slides(
     if preparation_failed {
         anyhow::bail!("one or more build preparation steps failed");
     }
-    Ok(())
+    Ok(assets)
 }
 
 fn main() {

@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
     process::Command,
@@ -76,6 +76,21 @@ impl OptimizeReport {
 impl OptimizedImage {
     pub fn cache_path(&self) -> &Path {
         &self.cache_path
+    }
+
+    /// Public identity is the actual optimized content.
+    pub fn public_name(&self) -> anyhow::Result<String> {
+        let extension = self
+            .cache_path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or("");
+        let digest = file_digest(&self.cache_path)?;
+        Ok(if extension.is_empty() {
+            digest
+        } else {
+            format!("{digest}.{extension}")
+        })
     }
 }
 
@@ -260,11 +275,15 @@ fn cache_key(
     tool: &str,
 ) -> anyhow::Result<String> {
     let mut hash = blake3::Hasher::new();
-    field(&mut hash, b"slide-flow-image-v2");
-    field(
-        &mut hash,
-        path.canonicalize()?.as_os_str().as_encoded_bytes(),
-    );
+    field(&mut hash, b"slide-flow-image-v3");
+    // Raster images are self-contained. Keep other formats path-scoped
+    // because external references or tool behavior can be location-dependent.
+    if !matches!(extension, "png" | "jpg" | "jpeg" | "webp" | "gif") {
+        field(
+            &mut hash,
+            path.canonicalize()?.as_os_str().as_encoded_bytes(),
+        );
+    }
     field(&mut hash, file_digest(path)?.as_bytes());
     field(&mut hash, extension.as_bytes());
     field(&mut hash, toml::to_string(conf)?.as_bytes());
@@ -392,12 +411,7 @@ fn rewrite_image_refs(
             ImageRewriteMode::CacheRelativeToMarkdown => {
                 relative_path(markdown_dir, &image.cache_path)
             }
-            ImageRewriteMode::PublicAssets { base_dir } => {
-                let Some(file_name) = image.cache_path.file_name() else {
-                    continue;
-                };
-                base_dir.join(file_name)
-            }
+            ImageRewriteMode::PublicAssets { base_dir } => base_dir.join(image.public_name()?),
         };
         let replacement = preserve_suffix(&image.original, &relative);
         rewritten = rewritten.replace(&image.original, &replacement);
@@ -437,6 +451,50 @@ pub fn relative_path(from_dir: &Path, to_path: &Path) -> PathBuf {
     } else {
         relative
     }
+}
+
+/// Reconcile only the reserved generated optimized-image directory.
+/// The caller must supply the complete inventory for the staged snapshot.
+pub fn reconcile_public_assets(output: &Path, assets: &BTreeSet<String>) -> anyhow::Result<()> {
+    let dir = output.join("images/optimized");
+    for name in assets {
+        let path = Path::new(name);
+        if path.components().count() != 1 || path.file_name() != Some(path.as_os_str()) {
+            bail!("invalid public asset name: {name}");
+        }
+        let file = dir.join(name);
+        if !fs::symlink_metadata(&file)?.is_file() {
+            bail!("missing public asset: {}", file.display());
+        }
+        let digest = file_digest(&file)?;
+        if file.file_stem().and_then(|stem| stem.to_str()) != Some(digest.as_str()) {
+            bail!(
+                "public asset content does not match its name: {}",
+                file.display()
+            );
+        }
+    }
+    if !dir.exists() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(&dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if !entry.file_type()?.is_file() {
+            bail!(
+                "unexpected entry in optimized asset directory: {}",
+                entry.path().display()
+            );
+        }
+        if !name.to_str().is_some_and(|name| assets.contains(name)) {
+            fs::remove_file(entry.path())?;
+            log::info!(
+                "removed unreferenced optimized asset: {}",
+                entry.path().display()
+            );
+        }
+    }
+    Ok(())
 }
 
 pub fn print_report(report: &OptimizeReport, project: &Project) {
@@ -532,5 +590,43 @@ mod cache_fingerprint_tests {
             second,
             cache_key(&image, &conf, "png", "optimizer-v2").unwrap()
         );
+    }
+}
+
+#[cfg(test)]
+mod shared_asset_tests {
+    use super::*;
+
+    #[test]
+    fn identical_raster_inputs_share_cache_key() {
+        let tmp = tempfile::tempdir().unwrap();
+        let a = tmp.path().join("a.png");
+        let b = tmp.path().join("b.png");
+        fs::write(&a, b"same").unwrap();
+        fs::write(&b, b"same").unwrap();
+        let conf = ImagesConf::default();
+        assert_eq!(
+            cache_key(&a, &conf, "png", "optimizer").unwrap(),
+            cache_key(&b, &conf, "png", "optimizer").unwrap()
+        );
+        assert_ne!(
+            cache_key(&a, &conf, "svg", "optimizer").unwrap(),
+            cache_key(&b, &conf, "svg", "optimizer").unwrap()
+        );
+    }
+
+    #[test]
+    fn reconcile_removes_only_unreferenced_public_assets() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("images/optimized");
+        fs::create_dir_all(&dir).unwrap();
+        let digest = blake3::hash(b"keep").to_hex().to_string();
+        let name = format!("{digest}.png");
+        fs::write(dir.join(&name), b"keep").unwrap();
+        fs::write(dir.join("old.png"), b"old").unwrap();
+        let assets = BTreeSet::from([name.clone()]);
+        reconcile_public_assets(tmp.path(), &assets).unwrap();
+        assert!(dir.join(&name).is_file());
+        assert!(!dir.join("old.png").exists());
     }
 }
