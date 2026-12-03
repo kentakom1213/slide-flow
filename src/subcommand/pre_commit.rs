@@ -5,8 +5,8 @@ use std::{collections::HashSet, fs, path::PathBuf};
 use askama::Template;
 
 use crate::{
-    publish::Publication,
     project::Project,
+    publish::Publication,
     template::{IndexTemplate, PublishedSlide, ReadmeTemplate},
 };
 
@@ -75,7 +75,10 @@ pub fn prune_stale_outputs(project: &Project, apply: bool) -> anyhow::Result<()>
 
 pub fn stale_output_files(project: &Project) -> anyhow::Result<Vec<PathBuf>> {
     let plan = Publication::plan(project)?;
-    let retained_files: HashSet<_> = plan.retained_roots().map(|name| name.to_os_string()).collect();
+    let retained_files: HashSet<_> = plan
+        .retained_roots()
+        .map(|name| name.to_os_string())
+        .collect();
 
     // output directory
     let output_dir = project.root_dir.join(&project.conf.output_dir);

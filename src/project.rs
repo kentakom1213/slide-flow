@@ -51,7 +51,10 @@ impl Project {
             let path = entry.path();
             let kind = entry.file_type()?;
             if kind.is_symlink() && path.is_dir() {
-                bail!("symlinked slide directory is not supported: {}", path.display());
+                bail!(
+                    "symlinked slide directory is not supported: {}",
+                    path.display()
+                );
             }
             if !kind.is_dir() {
                 continue;
@@ -66,7 +69,10 @@ impl Project {
                         log::warn!("Skipping slide without slide.toml: {}", path.display());
                     }
                 }
-                Err(e) => return Err(e).with_context(|| format!("cannot inspect {}", conf_path.display())),
+                Err(e) => {
+                    return Err(e)
+                        .with_context(|| format!("cannot inspect {}", conf_path.display()))
+                }
             }
         }
         slides.sort_by(|a, b| a.dir.cmp(&b.dir));
@@ -156,19 +162,29 @@ impl Project {
             }
             let kind = entry.file_type()?;
             if kind.is_symlink() {
-                bail!("symlinked archive is not supported: {}", entry.path().display());
+                bail!(
+                    "symlinked archive is not supported: {}",
+                    entry.path().display()
+                );
             }
             if !kind.is_dir() {
                 continue;
             }
-            let version: u8 = number.parse()
+            let version: u8 = number
+                .parse()
                 .with_context(|| format!("invalid archive directory {}", entry.path().display()))?;
             let item = Self::get_slide_inner(&self.root_dir, &entry.path())?;
-            if version == 0 || version >= slide.conf.version
-                || item.conf.version != version || number != version.to_string()
+            if version == 0
+                || version >= slide.conf.version
+                || item.conf.version != version
+                || number != version.to_string()
             {
-                bail!("invalid archived version: {} (config version {}, latest version {})",
-                    item.dir.display(), item.conf.version, slide.conf.version);
+                bail!(
+                    "invalid archived version: {} (config version {}, latest version {})",
+                    item.dir.display(),
+                    item.conf.version,
+                    slide.conf.version
+                );
             }
             archived.push(item);
         }
@@ -246,7 +262,10 @@ mod tests {
         let dir = tmp.path().join("src/broken");
         std::fs::create_dir(&dir).unwrap();
         std::fs::write(dir.join("slide.toml"), "not valid toml").unwrap();
-        assert!(Project::get(tmp.path().to_path_buf()).unwrap_err().to_string().contains("broken"));
+        assert!(Project::get(tmp.path().to_path_buf())
+            .unwrap_err()
+            .to_string()
+            .contains("broken"));
     }
 
     #[test]

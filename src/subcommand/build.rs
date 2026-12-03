@@ -101,9 +101,24 @@ async fn execute(
         | BuildCommand::OGPImage { conf, .. } => !conf.draft.unwrap_or(false),
     }) {
         let (dir, build_type, command, temp_input) = match cmd {
-            BuildCommand::PDF { dir, command, temp_input, .. } => (dir, "PDF", command, temp_input),
-            BuildCommand::HTML { dir, command, temp_input, .. } => (dir, "HTML", command, temp_input),
-            BuildCommand::OGPImage { dir, command, temp_input, .. } => (dir, "OGP", command, temp_input),
+            BuildCommand::PDF {
+                dir,
+                command,
+                temp_input,
+                ..
+            } => (dir, "PDF", command, temp_input),
+            BuildCommand::HTML {
+                dir,
+                command,
+                temp_input,
+                ..
+            } => (dir, "HTML", command, temp_input),
+            BuildCommand::OGPImage {
+                dir,
+                command,
+                temp_input,
+                ..
+            } => (dir, "OGP", command, temp_input),
         };
         let semaphore = semaphore.clone();
         tasks.spawn(async move {
@@ -113,13 +128,27 @@ async fn execute(
             let command_debug = format!("{command:?}");
             let error = match run_command(command).await {
                 Ok(output) if output.status.success() => {
-                    log::info!("build {}: {} ... {}", build_type, dir.display(), "done".green());
+                    log::info!(
+                        "build {}: {} ... {}",
+                        build_type,
+                        dir.display(),
+                        "done".green()
+                    );
                     return true;
                 }
-                Ok(output) => format!("{}\n{}", output.status, String::from_utf8_lossy(&output.stderr).trim_end()),
+                Ok(output) => format!(
+                    "{}\n{}",
+                    output.status,
+                    String::from_utf8_lossy(&output.stderr).trim_end()
+                ),
                 Err(e) => e.to_string(),
             };
-            log::error!("build {}: {} ... {}", build_type, dir.display(), "failed".red());
+            log::error!(
+                "build {}: {} ... {}",
+                build_type,
+                dir.display(),
+                "failed".red()
+            );
             log::error!("command: {}", command_debug);
             log::error!("error: {}", error);
             false
@@ -156,7 +185,10 @@ async fn execute(
 /// Kill Marp on cancellation, including descendants in its process group on Unix.
 async fn run_command(mut command: Command) -> std::io::Result<std::process::Output> {
     use std::process::Stdio;
-    command.kill_on_drop(true).stdout(Stdio::piped()).stderr(Stdio::piped());
+    command
+        .kill_on_drop(true)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     #[cfg(unix)]
     command.process_group(0);
     let child = command.spawn()?;
@@ -179,7 +211,9 @@ impl Drop for ProcessGroup {
         if let Some(pid) = self.0 {
             // SAFETY: process_group(0) creates a separate group with the child's PID.
             // Signal the group on cancellation/failure, never the parent's group.
-            unsafe { libc::kill(-(pid as libc::pid_t), libc::SIGKILL); }
+            unsafe {
+                libc::kill(-(pid as libc::pid_t), libc::SIGKILL);
+            }
         }
     }
 }
@@ -1268,15 +1302,19 @@ mod test_build {
         let input = Arc::new(super::TempInput::create(dir.path(), b"# slide").unwrap());
         let path = input.path().to_path_buf();
         let mut slow = tokio::process::Command::new("sh");
-        slow.args(["-c", "sleep 0.2; test -f \"$1\"", "sh"]).arg(&path);
+        slow.args(["-c", "sleep 0.2; test -f \"$1\"", "sh"])
+            .arg(&path);
         let mut fast = tokio::process::Command::new("sh");
         fast.args(["-c", "test -f \"$1\"", "sh"]).arg(&path);
-        let commands = [slow, fast].into_iter().map(|command| BuildCommand::PDF {
-            dir: dir.path().to_path_buf(),
-            command,
-            conf: toml::from_str("name = \"test\"\nversion = 1").unwrap(),
-            temp_input: Some(input.clone()),
-        }).collect::<Vec<_>>();
+        let commands = [slow, fast]
+            .into_iter()
+            .map(|command| BuildCommand::PDF {
+                dir: dir.path().to_path_buf(),
+                command,
+                conf: toml::from_str("name = \"test\"\nversion = 1").unwrap(),
+                temp_input: Some(input.clone()),
+            })
+            .collect::<Vec<_>>();
         drop(input);
         assert!(build(commands.into_iter(), 2).is_ok());
         assert!(!path.exists());
@@ -1322,9 +1360,7 @@ mod test_build {
         let marker = dir.path().join("finished");
         let missing = tokio::process::Command::new(dir.path().join("missing-executable"));
         let mut successful = tokio::process::Command::new("sh");
-        successful
-            .args(["-c", "touch \"$1\"", "sh"])
-            .arg(&marker);
+        successful.args(["-c", "touch \"$1\"", "sh"]).arg(&marker);
         let commands = [test_build_command(missing), test_build_command(successful)];
         assert!(build(commands.into_iter(), 1).is_err());
         assert!(marker.exists());

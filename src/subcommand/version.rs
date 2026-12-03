@@ -14,7 +14,9 @@ pub fn bump(project: &Project, dir: PathBuf) -> anyhow::Result<()> {
 
     let slide = project.get_slide(&dir)?;
     let current_version = slide.conf.version;
-    let next_version = current_version.checked_add(1).context("version overflow while bumping")?;
+    let next_version = current_version
+        .checked_add(1)
+        .context("version overflow while bumping")?;
     let source_pdf = slide.dir.join("slide.pdf");
     let archive_pdf = slide.conf.type_.is_ipe() && source_pdf.is_file();
     if slide.conf.type_.is_ipe() && !archive_pdf && !slide.conf.draft.unwrap_or(false) {
@@ -166,7 +168,10 @@ mod tests {
         std::fs::write(dir.join("slide.pdf"), "pdf data").unwrap();
         let project = Project::get(root.to_path_buf()).unwrap();
         bump(&project, PathBuf::from("src/figure")).unwrap();
-        assert_eq!(std::fs::read_to_string(dir.join("v1/slide.pdf")).unwrap(), "pdf data");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("v1/slide.pdf")).unwrap(),
+            "pdf data"
+        );
         assert!(!dir.join("slide.pdf").exists());
     }
 

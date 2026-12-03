@@ -26,7 +26,10 @@ impl TempInput {
     pub fn create(dir: &Path, contents: &[u8]) -> anyhow::Result<Self> {
         fs::create_dir_all(dir)?;
         let path = dir.join(format!(".slide-flow-build-{}.md", Uuid::new_v4()));
-        let mut file = OpenOptions::new().write(true).create_new(true).open(&path)?;
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
         let input = Self { path };
         let result = file.write_all(contents);
         drop(file);
@@ -43,7 +46,10 @@ impl Drop for TempInput {
     fn drop(&mut self) {
         if let Err(e) = fs::remove_file(&self.path) {
             if e.kind() != io::ErrorKind::NotFound {
-                log::warn!("failed to remove temporary input {}: {e}", self.path.display());
+                log::warn!(
+                    "failed to remove temporary input {}: {e}",
+                    self.path.display()
+                );
             }
         }
     }
@@ -81,7 +87,8 @@ impl BuildSession {
             .create(true)
             .truncate(false)
             .open(state.join("build.lock"))?;
-        lock.try_lock().with_context(|| "cannot acquire project build lock (another build may be running)")?;
+        lock.try_lock()
+            .with_context(|| "cannot acquire project build lock (another build may be running)")?;
         let lock = BuildLock(lock);
 
         let runtime = Runtime::new()?;
@@ -93,7 +100,11 @@ impl BuildSession {
         // being used by another cooperating CLI build.
         recover_inputs(&project.root_dir.join("src"))?;
         recover_inputs(&project.root_dir.join(&project.conf.output_dir))?;
-        Ok(Self { runtime, interrupt, _lock: lock })
+        Ok(Self {
+            runtime,
+            interrupt,
+            _lock: lock,
+        })
     }
 }
 
@@ -199,12 +210,17 @@ mod tests {
         let project = Project::get(root.path().to_path_buf()).unwrap();
         let first = BuildSession::new(&project).unwrap();
         let input = TempInput::create(&root.path().join("src"), b"# title").unwrap();
-        let error = BuildSession::new(&project).err().expect("concurrent build must fail");
-        assert!(error.to_string().contains("cannot acquire project build lock"));
+        let error = BuildSession::new(&project)
+            .err()
+            .expect("concurrent build must fail");
+        assert!(error
+            .to_string()
+            .contains("cannot acquire project build lock"));
         assert!(input.path().exists());
         drop(input);
         drop(first);
-        let _second = BuildSession::new(&project).expect("lock must be released after dropping session");
+        let _second =
+            BuildSession::new(&project).expect("lock must be released after dropping session");
     }
 
     #[cfg(unix)]
@@ -229,7 +245,9 @@ mod tests {
     fn recovery_does_not_follow_symlinked_directories() {
         let root = tempfile::tempdir().unwrap();
         let external = tempfile::tempdir().unwrap();
-        let stale = external.path().join(format!(".slide-flow-build-{}.md", Uuid::new_v4()));
+        let stale = external
+            .path()
+            .join(format!(".slide-flow-build-{}.md", Uuid::new_v4()));
         fs::write(&stale, "content").unwrap();
         std::os::unix::fs::symlink(external.path(), root.path().join("link")).unwrap();
         recover_inputs(root.path()).unwrap();

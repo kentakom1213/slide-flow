@@ -8,12 +8,7 @@ use std::{
 
 use anyhow::{bail, Context};
 
-use crate::{
-    config::PathStrategy,
-    path::PublishPlan,
-    project::Project,
-    slide::Slide,
-};
+use crate::{config::PathStrategy, path::PublishPlan, project::Project, slide::Slide};
 
 #[derive(Debug)]
 struct Claim {
@@ -57,17 +52,25 @@ impl Publication {
                     archive.conf.path_strategy = Some(root_plan.strategy);
                 }
                 let archive_plan = PublishPlan::for_slide(project, &archive);
-                if canonical && (archive_plan.canonical_stem != root_plan.canonical_stem
-                    || archive_plan.strategy != root_plan.strategy)
+                if canonical
+                    && (archive_plan.canonical_stem != root_plan.canonical_stem
+                        || archive_plan.strategy != root_plan.strategy)
                 {
-                    bail!("archived canonical path differs from current slide: {}", archive.dir.display());
+                    bail!(
+                        "archived canonical path differs from current slide: {}",
+                        archive.dir.display()
+                    );
                 }
                 plan.version(project, &archive, false, canonical)?;
             }
             if canonical {
-                let versions = archives.iter().chain(std::iter::once(root))
+                let versions = archives
+                    .iter()
+                    .chain(std::iter::once(root))
                     .filter(|slide| !slide.conf.draft.unwrap_or(false));
-                for stem in std::iter::once(&root_plan.canonical_stem).chain(root_plan.alias_stems.iter()) {
+                for stem in
+                    std::iter::once(&root_plan.canonical_stem).chain(root_plan.alias_stems.iter())
+                {
                     plan.claim(format!("{stem}/pdf/index.html"), &root.dir, false)?;
                     if root.conf.type_.is_ipe() || stem != &root_plan.canonical_stem {
                         plan.claim(format!("{stem}/index.html"), &root.dir, false)?;
@@ -86,8 +89,13 @@ impl Publication {
         for (path, claim) in &plan.claims {
             for ancestor in path.ancestors().skip(1) {
                 if let Some(parent) = plan.claims.get(ancestor) {
-                    bail!("publication path collision: {} ({}) is inside {} ({})",
-                        path.display(), claim.owner.display(), ancestor.display(), parent.owner.display());
+                    bail!(
+                        "publication path collision: {} ({}) is inside {} ({})",
+                        path.display(),
+                        claim.owner.display(),
+                        ancestor.display(),
+                        parent.owner.display()
+                    );
                 }
             }
             validate_existing_path(&output, path, claim.directory)?;
@@ -95,7 +103,13 @@ impl Publication {
         Ok(plan)
     }
 
-    fn version(&mut self, project: &Project, slide: &Slide, latest: bool, html: bool) -> anyhow::Result<()> {
+    fn version(
+        &mut self,
+        project: &Project,
+        slide: &Slide,
+        latest: bool,
+        html: bool,
+    ) -> anyhow::Result<()> {
         let plan = PublishPlan::for_slide(project, slide);
         for stem in std::iter::once(&plan.canonical_stem).chain(plan.alias_stems.iter()) {
             validate_relative(Path::new(stem))
@@ -121,14 +135,29 @@ impl Publication {
         Ok(())
     }
 
-    fn claim(&mut self, path: impl AsRef<Path>, owner: &Path, directory: bool) -> anyhow::Result<()> {
+    fn claim(
+        &mut self,
+        path: impl AsRef<Path>,
+        owner: &Path,
+        directory: bool,
+    ) -> anyhow::Result<()> {
         let path = path.as_ref().to_path_buf();
         validate_relative(&path)?;
         if let Some(previous) = self.claims.get(&path) {
-            bail!("publication path collision: {} ({} and {})",
-                path.display(), previous.owner.display(), owner.display());
+            bail!(
+                "publication path collision: {} ({} and {})",
+                path.display(),
+                previous.owner.display(),
+                owner.display()
+            );
         }
-        self.claims.insert(path, Claim { owner: owner.to_path_buf(), directory });
+        self.claims.insert(
+            path,
+            Claim {
+                owner: owner.to_path_buf(),
+                directory,
+            },
+        );
         Ok(())
     }
 
@@ -140,9 +169,15 @@ impl Publication {
 fn validate_relative(path: &Path) -> anyhow::Result<()> {
     let value = path.to_str().context("publication path must be UTF-8")?;
     if value.is_empty()
-        || value.split('/').any(|part| part.is_empty() || part == "." || part == "..")
-        || value.chars().any(|c| c.is_control() || matches!(c, '\\' | ':' | '?' | '#' | '%'))
-        || path.components().any(|part| !matches!(part, Component::Normal(_)))
+        || value
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == "..")
+        || value
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\\' | ':' | '?' | '#' | '%'))
+        || path
+            .components()
+            .any(|part| !matches!(part, Component::Normal(_)))
     {
         bail!("unsafe publication path: {value:?}");
     }
@@ -151,13 +186,28 @@ fn validate_relative(path: &Path) -> anyhow::Result<()> {
 
 fn validate_output_dir(project: &Project) -> anyhow::Result<PathBuf> {
     let path = Path::new(&project.conf.output_dir);
-    let parts: Vec<_> = path.components().filter(|part| *part != Component::CurDir).collect();
-    if parts.is_empty() || parts.iter().any(|part| !matches!(part, Component::Normal(_))) {
+    let parts: Vec<_> = path
+        .components()
+        .filter(|part| *part != Component::CurDir)
+        .collect();
+    if parts.is_empty()
+        || parts
+            .iter()
+            .any(|part| !matches!(part, Component::Normal(_)))
+    {
         bail!("output_dir must be a dedicated relative directory within the project");
     }
     let first = parts[0].as_os_str();
-    if ["src", ".git", ".slide-flow", ".marp", "config.toml", "README.md"]
-        .iter().any(|reserved| first == std::ffi::OsStr::new(reserved))
+    if [
+        "src",
+        ".git",
+        ".slide-flow",
+        ".marp",
+        "config.toml",
+        "README.md",
+    ]
+    .iter()
+    .any(|reserved| first == std::ffi::OsStr::new(reserved))
     {
         bail!("output_dir overlaps project data: {}", path.display());
     }
@@ -165,7 +215,10 @@ fn validate_output_dir(project: &Project) -> anyhow::Result<PathBuf> {
     for part in parts {
         current.push(part.as_os_str());
         match fs::symlink_metadata(&current) {
-            Ok(meta) if !meta.is_dir() => bail!("output directory is not a real directory: {}", current.display()),
+            Ok(meta) if !meta.is_dir() => bail!(
+                "output directory is not a real directory: {}",
+                current.display()
+            ),
             Ok(_) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
@@ -181,8 +234,13 @@ fn validate_existing_path(root: &Path, relative: &Path, directory: bool) -> anyh
         current.push(part.as_os_str());
         let needs_directory = index + 1 < count || directory;
         match fs::symlink_metadata(&current) {
-            Ok(meta) if (needs_directory && !meta.is_dir()) || (!needs_directory && !meta.is_file()) => {
-                bail!("unexpected file type at publication path: {}", current.display());
+            Ok(meta)
+                if (needs_directory && !meta.is_dir()) || (!needs_directory && !meta.is_file()) =>
+            {
+                bail!(
+                    "unexpected file type at publication path: {}",
+                    current.display()
+                );
             }
             Ok(_) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -195,13 +253,23 @@ fn validate_existing_path(root: &Path, relative: &Path, directory: bool) -> anyh
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{config::SlideType, subcommand::{add::add, init::init}};
+    use crate::{
+        config::SlideType,
+        subcommand::{add::add, init::init},
+    };
 
     fn project_with_two(root: &Path) -> Project {
         init(root).unwrap();
         let project = Project::get(root.to_path_buf()).unwrap();
         add(&project, "first".to_string(), false, false, SlideType::Marp).unwrap();
-        add(&project, "second".to_string(), false, false, SlideType::Marp).unwrap();
+        add(
+            &project,
+            "second".to_string(),
+            false,
+            false,
+            SlideType::Marp,
+        )
+        .unwrap();
         Project::get(root.to_path_buf()).unwrap()
     }
 

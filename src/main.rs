@@ -396,11 +396,17 @@ fn build_slides(
     let mut session = BuildSession::new(project)?;
     let mut roots = BTreeSet::new();
     for slide in slides {
-        let root = project.slides.iter().find(|root| slide.dir == root.dir || slide.dir.parent() == Some(root.dir.as_path()))
+        let root = project
+            .slides
+            .iter()
+            .find(|root| slide.dir == root.dir || slide.dir.parent() == Some(root.dir.as_path()))
             .ok_or_else(|| anyhow::anyhow!("unmanaged build target: {}", slide.dir.display()))?;
         roots.insert(root.dir.clone());
     }
-    let slides = project.slides.iter().filter(|slide| roots.contains(&slide.dir));
+    let slides = project
+        .slides
+        .iter()
+        .filter(|slide| roots.contains(&slide.dir));
     let optimize_options = OptimizeOptions {
         dry_run: false,
         force: false,

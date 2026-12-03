@@ -4,7 +4,7 @@ pub mod images;
 pub mod parser;
 pub mod path;
 pub mod project;
+pub mod publish;
 pub mod slide;
 pub mod subcommand;
 pub mod template;
-pub mod publish;
