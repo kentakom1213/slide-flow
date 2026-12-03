@@ -734,6 +734,7 @@ dependencies = [
  "either",
  "env_logger",
  "itertools",
+ "libc",
  "log",
  "regex",
  "serde",

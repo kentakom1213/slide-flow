@@ -374,3 +374,7 @@ path_strategy = "canonical-with-redirects"
 ## License
 
 `slide-flow` is licensed under the MIT License. See [LICENSE](LICENSE) for details.
+
+### Interrupted builds
+
+Builds acquire a project-local lock in `.slide-flow/build.lock`. Keep `.slide-flow/` out of version control. Generated Markdown inputs are shared by all commands that use them and removed when the last command releases them. Ctrl+C/SIGTERM cancel active build jobs on Unix; a subsequent build recovers reserved `.slide-flow-build-<UUID>.md` files left by a forced termination. On Windows Ctrl+C cancels direct child processes; descendant-process cleanup is currently Unix-only. Temporary Markdown stays beside its existing reference base to preserve relative links. Outputs are still written in place in this release; rerun a failed or interrupted build before deploying. Use Rust 1.89 or newer (in addition to any dependency requirements).
