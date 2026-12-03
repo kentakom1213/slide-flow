@@ -80,9 +80,17 @@ impl OptimizedImage {
 
     /// Public identity is the actual optimized content.
     pub fn public_name(&self) -> anyhow::Result<String> {
-        let extension = self.cache_path.extension().and_then(|ext| ext.to_str()).unwrap_or("");
+        let extension = self
+            .cache_path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or("");
         let digest = file_digest(&self.cache_path)?;
-        Ok(if extension.is_empty() { digest } else { format!("{digest}.{extension}") })
+        Ok(if extension.is_empty() {
+            digest
+        } else {
+            format!("{digest}.{extension}")
+        })
     }
 }
 
@@ -271,7 +279,10 @@ fn cache_key(
     // Raster images are self-contained. Keep other formats path-scoped
     // because external references or tool behavior can be location-dependent.
     if !matches!(extension, "png" | "jpg" | "jpeg" | "webp" | "gif") {
-        field(&mut hash, path.canonicalize()?.as_os_str().as_encoded_bytes());
+        field(
+            &mut hash,
+            path.canonicalize()?.as_os_str().as_encoded_bytes(),
+        );
     }
     field(&mut hash, file_digest(path)?.as_bytes());
     field(&mut hash, extension.as_bytes());
@@ -400,9 +411,7 @@ fn rewrite_image_refs(
             ImageRewriteMode::CacheRelativeToMarkdown => {
                 relative_path(markdown_dir, &image.cache_path)
             }
-            ImageRewriteMode::PublicAssets { base_dir } => {
-                base_dir.join(image.public_name()?)
-            }
+            ImageRewriteMode::PublicAssets { base_dir } => base_dir.join(image.public_name()?),
         };
         let replacement = preserve_suffix(&image.original, &relative);
         rewritten = rewritten.replace(&image.original, &replacement);
@@ -459,7 +468,10 @@ pub fn reconcile_public_assets(output: &Path, assets: &BTreeSet<String>) -> anyh
         }
         let digest = file_digest(&file)?;
         if file.file_stem().and_then(|stem| stem.to_str()) != Some(digest.as_str()) {
-            bail!("public asset content does not match its name: {}", file.display());
+            bail!(
+                "public asset content does not match its name: {}",
+                file.display()
+            );
         }
     }
     if !dir.exists() {
@@ -469,11 +481,17 @@ pub fn reconcile_public_assets(output: &Path, assets: &BTreeSet<String>) -> anyh
         let entry = entry?;
         let name = entry.file_name();
         if !entry.file_type()?.is_file() {
-            bail!("unexpected entry in optimized asset directory: {}", entry.path().display());
+            bail!(
+                "unexpected entry in optimized asset directory: {}",
+                entry.path().display()
+            );
         }
         if !name.to_str().is_some_and(|name| assets.contains(name)) {
             fs::remove_file(entry.path())?;
-            log::info!("removed unreferenced optimized asset: {}", entry.path().display());
+            log::info!(
+                "removed unreferenced optimized asset: {}",
+                entry.path().display()
+            );
         }
     }
     Ok(())
@@ -587,8 +605,14 @@ mod shared_asset_tests {
         fs::write(&a, b"same").unwrap();
         fs::write(&b, b"same").unwrap();
         let conf = ImagesConf::default();
-        assert_eq!(cache_key(&a, &conf, "png", "optimizer").unwrap(), cache_key(&b, &conf, "png", "optimizer").unwrap());
-        assert_ne!(cache_key(&a, &conf, "svg", "optimizer").unwrap(), cache_key(&b, &conf, "svg", "optimizer").unwrap());
+        assert_eq!(
+            cache_key(&a, &conf, "png", "optimizer").unwrap(),
+            cache_key(&b, &conf, "png", "optimizer").unwrap()
+        );
+        assert_ne!(
+            cache_key(&a, &conf, "svg", "optimizer").unwrap(),
+            cache_key(&b, &conf, "svg", "optimizer").unwrap()
+        );
     }
 
     #[test]

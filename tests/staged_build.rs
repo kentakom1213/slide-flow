@@ -245,13 +245,23 @@ fn versioned_and_latest_pdf_share_one_render() {
     for slide in project.slides {
         let mut conf = slide.conf;
         conf.path_strategy = Some(slide_flow::config::PathStrategy::Legacy);
-        fs::write(slide.dir.join("slide.toml"), toml::to_string(&conf).unwrap()).unwrap();
+        fs::write(
+            slide.dir.join("slide.toml"),
+            toml::to_string(&conf).unwrap(),
+        )
+        .unwrap();
     }
     renderer(root, "printf '%s' \"$out\" > \"$out\"");
     assert_success(build(root, "--all"));
     let versioned = fs::read(root.join("output/first_v1.pdf")).unwrap();
     assert_eq!(versioned, fs::read(root.join("output/first.pdf")).unwrap());
-    assert_eq!(fs::read_to_string(root.join("render.log")).unwrap().lines().count(), 4);
+    assert_eq!(
+        fs::read_to_string(root.join("render.log"))
+            .unwrap()
+            .lines()
+            .count(),
+        4
+    );
 }
 
 #[test]
@@ -265,7 +275,13 @@ fn canonical_ogp_paths_share_one_render() {
         fs::read(root.join("output/first/ogp.png")).unwrap(),
         fs::read(root.join("output/first/v1/ogp.png")).unwrap()
     );
-    assert_eq!(fs::read_to_string(root.join("render.log")).unwrap().lines().count(), 8);
+    assert_eq!(
+        fs::read_to_string(root.join("render.log"))
+            .unwrap()
+            .lines()
+            .count(),
+        8
+    );
 }
 
 #[test]
@@ -275,14 +291,26 @@ fn shared_assets_survive_until_last_slide_stops_referencing_them() {
     setup(root);
     let mut project = Project::get(root.to_path_buf()).unwrap();
     project.conf.images.png.enabled = false;
-    fs::write(root.join("config.toml"), toml::to_string(&project.conf).unwrap()).unwrap();
-    renderer(root, "case \"$out\" in *.html) cat \"$input\" > \"$out\";; *) printf data > \"$out\";; esac");
+    fs::write(
+        root.join("config.toml"),
+        toml::to_string(&project.conf).unwrap(),
+    )
+    .unwrap();
+    renderer(
+        root,
+        "case \"$out\" in *.html) cat \"$input\" > \"$out\";; *) printf data > \"$out\";; esac",
+    );
     fs::write(root.join("src/first/images/a.png"), b"same").unwrap();
     fs::write(root.join("src/second/images/b.png"), b"same").unwrap();
     fs::write(root.join("src/first/slide.md"), "![a](images/a.png)").unwrap();
     fs::write(root.join("src/second/slide.md"), "![b](images/b.png)").unwrap();
-    let run = || Command::new(env!("CARGO_BIN_EXE_slide-flow"))
-        .current_dir(root).args(["build", "--all"]).output().unwrap();
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_slide-flow"))
+            .current_dir(root)
+            .args(["build", "--all"])
+            .output()
+            .unwrap()
+    };
     assert_success(run());
     let name = format!("{}.png", blake3::hash(b"same").to_hex());
     let dir = root.join("output/images/optimized");

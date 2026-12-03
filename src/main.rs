@@ -522,7 +522,8 @@ fn build_slides(
     let staged = transaction.staged_project(project)?;
     let stage_output = staged.root_dir.join(&staged.conf.output_dir);
     publication.clear_selected_files(&stage_output, &dirty)?;
-    let mut rendered_assets = render_slides(&staged, &dirty, &mut session, concurrent, optimize_images)?;
+    let mut rendered_assets =
+        render_slides(&staged, &dirty, &mut session, concurrent, optimize_images)?;
     write_project_index(&staged)?;
     publication.reconcile(&stage_output)?;
 
@@ -546,14 +547,23 @@ fn build_slides(
             Entry {
                 input,
                 output: output_digest,
-                assets: Some(rendered_assets.remove(root).ok_or_else(|| anyhow::anyhow!("missing asset inventory for {}", root.display()))?),
+                assets: Some(rendered_assets.remove(root).ok_or_else(|| {
+                    anyhow::anyhow!("missing asset inventory for {}", root.display())
+                })?),
             },
         );
     }
     // Only prune once every active output has a trustworthy asset inventory.
-    if next.slides.len() == inputs.slides.len() && next.slides.values().all(|entry| entry.assets.is_some()) {
-        let assets: BTreeSet<_> = next.slides.values()
-            .filter_map(|entry| entry.assets.as_ref()).flatten().cloned().collect();
+    if next.slides.len() == inputs.slides.len()
+        && next.slides.values().all(|entry| entry.assets.is_some())
+    {
+        let assets: BTreeSet<_> = next
+            .slides
+            .values()
+            .filter_map(|entry| entry.assets.as_ref())
+            .flatten()
+            .cloned()
+            .collect();
         slide_flow::images::reconcile_public_assets(&stage_output, &assets)?;
     }
     next.shared = tree_digest(&stage_output.join("images"))?;
@@ -588,7 +598,9 @@ fn render_slides(
         if target_slide.conf.draft.unwrap_or(false) {
             continue;
         }
-        let slide_assets = assets.entry(target_slide.dir.clone()).or_insert_with(BTreeSet::new);
+        let slide_assets = assets
+            .entry(target_slide.dir.clone())
+            .or_insert_with(BTreeSet::new);
         let Ok(archived_slides) = project.get_archived_slides(target_slide) else {
             preparation_failed = true;
             log::error!(
@@ -686,7 +698,11 @@ fn render_slides(
                         Ok(names) => slide_assets.extend(names),
                         Err(e) => {
                             preparation_failed = true;
-                            log::error!("Failed to copy archived images {}: {}", archived.dir.display(), e);
+                            log::error!(
+                                "Failed to copy archived images {}: {}",
+                                archived.dir.display(),
+                                e
+                            );
                             continue;
                         }
                     }

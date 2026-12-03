@@ -131,8 +131,21 @@ async fn execute(
                 temp_input,
                 ..
             } => (dir, "OGP", command, temp_input, None),
-            BuildCommand::RenderAndCopy { dir, command, temp_input, build_type, source, destinations, .. } =>
-                (dir, build_type, command, temp_input, Some((source, destinations))),
+            BuildCommand::RenderAndCopy {
+                dir,
+                command,
+                temp_input,
+                build_type,
+                source,
+                destinations,
+                ..
+            } => (
+                dir,
+                build_type,
+                command,
+                temp_input,
+                Some((source, destinations)),
+            ),
         };
         let semaphore = semaphore.clone();
         tasks.spawn(async move {
@@ -143,12 +156,19 @@ async fn execute(
             let error = match run_command(command).await {
                 Ok(output) if output.status.success() => {
                     let copied = match copies {
-                        Some((source, destinations)) => copy_rendered_artifact(&source, &destinations),
+                        Some((source, destinations)) => {
+                            copy_rendered_artifact(&source, &destinations)
+                        }
                         None => Ok(()),
                     };
                     match copied {
                         Ok(()) => {
-                            log::info!("build {}: {} ... {}", build_type, dir.display(), "done".green());
+                            log::info!(
+                                "build {}: {} ... {}",
+                                build_type,
+                                dir.display(),
+                                "done".green()
+                            );
                             return true;
                         }
                         Err(e) => format!("artifact copy failed: {e:#}"),
@@ -203,7 +223,10 @@ async fn execute(
 /// Copy only after a successful renderer invocation.
 fn copy_rendered_artifact(source: &Path, destinations: &[PathBuf]) -> anyhow::Result<()> {
     if !fs::symlink_metadata(source)?.is_file() {
-        anyhow::bail!("renderer did not produce a regular file: {}", source.display());
+        anyhow::bail!(
+            "renderer did not produce a regular file: {}",
+            source.display()
+        );
     }
     for destination in destinations {
         if let Some(parent) = destination.parent() {
@@ -345,8 +368,19 @@ pub fn build_pdf_commands_with_options(
 ) -> anyhow::Result<Vec<BuildCommand>> {
     let plan = PublishPlan::for_slide(project, slide);
     let output = project.root_dir.join(&project.conf.output_dir);
-    let paths = plan.versioned_pdf_stems.iter().map(|stem| output.join(stem).with_extension("pdf")).collect();
-    render_shared_artifact(project, slide, optimize_options, optimize_images, paths, "PDF")
+    let paths = plan
+        .versioned_pdf_stems
+        .iter()
+        .map(|stem| output.join(stem).with_extension("pdf"))
+        .collect();
+    render_shared_artifact(
+        project,
+        slide,
+        optimize_options,
+        optimize_images,
+        paths,
+        "PDF",
+    )
 }
 
 /// Render the versioned PDF once, then materialize all its latest aliases.
@@ -358,9 +392,20 @@ pub fn build_pdf_artifacts_with_options(
 ) -> anyhow::Result<Vec<BuildCommand>> {
     let plan = PublishPlan::for_slide(project, slide);
     let output = project.root_dir.join(&project.conf.output_dir);
-    let mut paths: Vec<_> = plan.versioned_pdf_stems.iter().map(|stem| output.join(stem).with_extension("pdf")).collect();
+    let mut paths: Vec<_> = plan
+        .versioned_pdf_stems
+        .iter()
+        .map(|stem| output.join(stem).with_extension("pdf"))
+        .collect();
     paths.extend(plan.latest_pdf_aliases.iter().map(|name| output.join(name)));
-    render_shared_artifact(project, slide, optimize_options, optimize_images, paths, "PDF")
+    render_shared_artifact(
+        project,
+        slide,
+        optimize_options,
+        optimize_images,
+        paths,
+        "PDF",
+    )
 }
 
 /// Generate build commands for latest PDF aliases (library compatibility).
@@ -368,7 +413,15 @@ pub fn build_pdf_latest_alias_commands(
     project: &Project,
     slide: &Slide,
 ) -> anyhow::Result<Vec<BuildCommand>> {
-    build_pdf_latest_alias_commands_with_options(project, slide, &OptimizeOptions { dry_run: false, force: false }, true)
+    build_pdf_latest_alias_commands_with_options(
+        project,
+        slide,
+        &OptimizeOptions {
+            dry_run: false,
+            force: false,
+        },
+        true,
+    )
 }
 
 pub fn build_pdf_latest_alias_commands_with_options(
@@ -378,8 +431,19 @@ pub fn build_pdf_latest_alias_commands_with_options(
     optimize_images: bool,
 ) -> anyhow::Result<Vec<BuildCommand>> {
     let output = project.root_dir.join(&project.conf.output_dir);
-    let paths = PublishPlan::for_slide(project, slide).latest_pdf_aliases.iter().map(|name| output.join(name)).collect();
-    render_shared_artifact(project, slide, optimize_options, optimize_images, paths, "PDF")
+    let paths = PublishPlan::for_slide(project, slide)
+        .latest_pdf_aliases
+        .iter()
+        .map(|name| output.join(name))
+        .collect();
+    render_shared_artifact(
+        project,
+        slide,
+        optimize_options,
+        optimize_images,
+        paths,
+        "PDF",
+    )
 }
 
 fn render_shared_artifact(
@@ -398,28 +462,48 @@ fn render_shared_artifact(
         fs::create_dir_all(parent)?;
     }
     let (input_path, temp_input) = prepare_marp_input_with_options(
-        project, slide, optimize_options, optimize_images,
-        ImageRewriteMode::CacheRelativeToMarkdown, None,
+        project,
+        slide,
+        optimize_options,
+        optimize_images,
+        ImageRewriteMode::CacheRelativeToMarkdown,
+        None,
     )?;
     let mut command = Command::new(&project.conf.build.marp_binary);
-    command.arg("--theme-set")
+    command
+        .arg("--theme-set")
         .arg(&project.conf.build.theme_dir)
-        .arg("--html").arg("true")
-        .arg("-o").arg(&source);
+        .arg("--html")
+        .arg("true")
+        .arg("-o")
+        .arg(&source);
     match build_type {
-        "PDF" => { command.arg("--pdf"); }
-        "OGP" => { command.arg("--image").arg("png"); }
+        "PDF" => {
+            command.arg("--pdf");
+        }
+        "OGP" => {
+            command.arg("--image").arg("png");
+        }
         _ => anyhow::bail!("unsupported shared render type: {build_type}"),
     }
-    command.arg("--allow-local-files")
-        .arg("--title").arg(&slide.conf.name)
-        .arg("--author").arg(&project.conf.author)
-        .arg("--description").arg(slide.conf.description.clone().unwrap_or_default())
+    command
+        .arg("--allow-local-files")
+        .arg("--title")
+        .arg(&slide.conf.name)
+        .arg("--author")
+        .arg(&project.conf.author)
+        .arg("--description")
+        .arg(slide.conf.description.clone().unwrap_or_default())
         .arg(&input_path);
 
     Ok(vec![BuildCommand::RenderAndCopy {
-        dir: slide.dir.clone(), command, conf: slide.conf.clone(),
-        temp_input, build_type, source, destinations: paths.collect(),
+        dir: slide.dir.clone(),
+        command,
+        conf: slide.conf.clone(),
+        temp_input,
+        build_type,
+        source,
+        destinations: paths.collect(),
     }])
 }
 
@@ -539,8 +623,19 @@ pub fn build_ogp_image_commands_with_options(
     optimize_images: bool,
 ) -> anyhow::Result<Vec<BuildCommand>> {
     let output = project.root_dir.join(&project.conf.output_dir);
-    let paths = PublishPlan::for_slide(project, slide).ogp_image_paths.iter().map(|path| output.join(path)).collect();
-    render_shared_artifact(project, slide, optimize_options, optimize_images, paths, "OGP")
+    let paths = PublishPlan::for_slide(project, slide)
+        .ogp_image_paths
+        .iter()
+        .map(|path| output.join(path))
+        .collect();
+    render_shared_artifact(
+        project,
+        slide,
+        optimize_options,
+        optimize_images,
+        paths,
+        "OGP",
+    )
 }
 
 /// copy ipe slide pdf to output directory
@@ -1014,7 +1109,10 @@ fn remove_legacy_html_image_cache(
     Ok(())
 }
 
-fn copy_optimized_images(project: &Project, report: &OptimizeReport) -> anyhow::Result<BTreeSet<String>> {
+fn copy_optimized_images(
+    project: &Project,
+    report: &OptimizeReport,
+) -> anyhow::Result<BTreeSet<String>> {
     let mut assets = BTreeSet::new();
     if report.is_empty() {
         return Ok(assets);
@@ -1029,7 +1127,10 @@ fn copy_optimized_images(project: &Project, report: &OptimizeReport) -> anyhow::
     for image in &report.images {
         let file_name = image.public_name()?;
         let target = target_dir.join(&file_name);
-        if !target.exists() || crate::fingerprint::file_digest(&target)? != crate::fingerprint::file_digest(image.cache_path())? {
+        if !target.exists()
+            || crate::fingerprint::file_digest(&target)?
+                != crate::fingerprint::file_digest(image.cache_path())?
+        {
             std::fs::copy(image.cache_path(), target)?;
         }
         assets.insert(file_name);
@@ -1375,7 +1476,9 @@ mod test_build {
         let commands = build_ogp_image_commands(&project, &slide).unwrap();
 
         assert_eq!(commands.len(), 1);
-        assert!(matches!(&commands[0], BuildCommand::RenderAndCopy { build_type: "OGP", destinations, .. } if destinations.len() == 1));
+        assert!(
+            matches!(&commands[0], BuildCommand::RenderAndCopy { build_type: "OGP", destinations, .. } if destinations.len() == 1)
+        );
     }
 
     #[test]

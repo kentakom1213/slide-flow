@@ -11,8 +11,8 @@ use crate::{
     project::Project,
     slide::Slide,
     subcommand::build::{
-        build, build_html_commands, build_ogp_image_commands, build_pdf_commands,
-        build_pdf_artifacts_with_options, copy_images_html, copy_ipe_pdf, write_alias_redirects,
+        build, build_html_commands, build_ogp_image_commands, build_pdf_artifacts_with_options,
+        build_pdf_commands, copy_images_html, copy_ipe_pdf, write_alias_redirects,
     },
 };
 
@@ -164,7 +164,15 @@ fn build_artifacts(project: &Project, slide: &Slide, concurrent: usize) -> anyho
 
     copy_images_html(project, slide)?;
     cmds.extend(build_html_commands(project, slide)?);
-    cmds.extend(build_pdf_artifacts_with_options(project, slide, &crate::images::OptimizeOptions { dry_run: false, force: false }, true)?);
+    cmds.extend(build_pdf_artifacts_with_options(
+        project,
+        slide,
+        &crate::images::OptimizeOptions {
+            dry_run: false,
+            force: false,
+        },
+        true,
+    )?);
     cmds.extend(build_ogp_image_commands(project, slide)?);
 
     for archived in archived_slides {
