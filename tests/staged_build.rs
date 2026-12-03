@@ -234,3 +234,19 @@ fn shared_relative_reference_invalidates_only_its_consumers() {
     assert_success(build(root, "--all"));
     assert_eq!(count() - initial, initial / 2);
 }
+
+#[test]
+fn versioned_and_latest_pdf_share_one_render() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    setup(root);
+    let conf_path = root.join("config.toml");
+    let mut project = Project::get(root.to_path_buf()).unwrap();
+    project.conf.build.path_strategy = slide_flow::config::PathStrategy::Legacy;
+    fs::write(&conf_path, toml::to_string(&project.conf).unwrap()).unwrap();
+    renderer(root, "printf '%s' \"$out\" > \"$out\"");
+    assert_success(build(root, "--all"));
+    let versioned = fs::read(root.join("output/first_v1.pdf")).unwrap();
+    assert_eq!(versioned, fs::read(root.join("output/first.pdf")).unwrap());
+    assert_eq!(fs::read_to_string(root.join("render.log")).unwrap().lines().count(), 4);
+}

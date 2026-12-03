@@ -19,7 +19,7 @@ use slide_flow::{
         bib::update_bibliography,
         build::{
             build_html_commands_with_options, build_ogp_image_commands_with_options,
-            build_pdf_commands_with_options, build_pdf_latest_alias_commands_with_options,
+            build_pdf_artifacts_with_options, build_pdf_commands_with_options,
             copy_images_html_with_options, copy_ipe_pdf, write_alias_redirects,
             write_ipe_redirects,
         },
@@ -628,7 +628,7 @@ fn render_slides(
             }
         }
 
-        match build_pdf_commands_with_options(
+        match build_pdf_artifacts_with_options(
             project,
             target_slide,
             &optimize_options,
@@ -638,20 +638,6 @@ fn render_slides(
             Err(e) => {
                 preparation_failed = true;
                 log::error!("Failed to prepare PDF build: {}", e);
-                continue;
-            }
-        }
-
-        match build_pdf_latest_alias_commands_with_options(
-            project,
-            target_slide,
-            &optimize_options,
-            optimize_images,
-        ) {
-            Ok(build_cmds) => cmds.extend(build_cmds),
-            Err(e) => {
-                preparation_failed = true;
-                log::error!("Failed to prepare latest PDF build: {}", e);
                 continue;
             }
         }
