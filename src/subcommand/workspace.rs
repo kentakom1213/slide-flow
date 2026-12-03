@@ -55,7 +55,20 @@ impl Drop for TempInput {
 pub struct BuildSession {
     pub(super) runtime: Runtime,
     pub(super) interrupt: Interrupt,
-    _lock: File,
+    _lock: BuildLock,
+}
+
+// Explicitly unlock even if another process temporarily inherited the open
+// file description. Closing our descriptor alone would not release flock
+// until all duplicates are closed. The guard also covers constructor errors.
+struct BuildLock(File);
+
+impl Drop for BuildLock {
+    fn drop(&mut self) {
+        if let Err(e) = File::unlock(&self.0) {
+            log::warn!("failed to release project build lock: {e}");
+        }
+    }
 }
 
 impl BuildSession {
@@ -69,6 +82,7 @@ impl BuildSession {
             .truncate(false)
             .open(state.join("build.lock"))?;
         lock.try_lock().with_context(|| "cannot acquire project build lock (another build may be running)")?;
+        let lock = BuildLock(lock);
 
         let runtime = Runtime::new()?;
         let interrupt = {
@@ -185,11 +199,29 @@ mod tests {
         let project = Project::get(root.path().to_path_buf()).unwrap();
         let first = BuildSession::new(&project).unwrap();
         let input = TempInput::create(&root.path().join("src"), b"# title").unwrap();
-        assert!(BuildSession::new(&project).is_err());
+        let error = BuildSession::new(&project).err().expect("concurrent build must fail");
+        assert!(error.to_string().contains("cannot acquire project build lock"));
         assert!(input.path().exists());
         drop(input);
         drop(first);
-        assert!(BuildSession::new(&project).is_ok());
+        let _second = BuildSession::new(&project).expect("lock must be released after dropping session");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn lock_is_released_even_with_duplicate_descriptor() {
+        let root = tempfile::tempdir().unwrap();
+        crate::subcommand::init::init(root.path()).unwrap();
+        let project = Project::get(root.path().to_path_buf()).unwrap();
+        let first = BuildSession::new(&project).unwrap();
+
+        // Simulate an inherited descriptor without spawning a child or
+        // depending on the timing of concurrent tests.
+        let inherited = first._lock.0.try_clone().unwrap();
+        drop(first);
+        let _second = BuildSession::new(&project)
+            .expect("explicit unlock must release the lock despite a duplicate descriptor");
+        drop(inherited);
     }
 
     #[cfg(unix)]
