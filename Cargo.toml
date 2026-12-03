@@ -6,7 +6,6 @@ authors = ["Kenta Komoto"]
 license = "MIT"
 edition = "2021"
 rust-version = "1.89"
-homepage = "https://github.com/kentakom1213/slide-flow"
 repository = "https://github.com/kentakom1213/slide-flow"
 keywords = ["marp", "slides", "cli", "presentation"]
 categories = ["command-line-utilities", "development-tools"]
@@ -24,10 +23,12 @@ itertools = "0.14.0"
 log = "0.4.22"
 regex = "1.11.1"
 serde = { version = "1.0.213", features = ["derive"] }
-tempfile = "3.20.0"
 tokio = { version = "1.43.0", features = ["full", "process", "sync"] }
 toml = "0.8.19"
 uuid = { version = "1.11.0", features = ["v4"] }
+
+[dev-dependencies]
+tempfile = "3.20.0"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
