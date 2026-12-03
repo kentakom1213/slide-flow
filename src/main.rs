@@ -8,7 +8,7 @@ use slide_flow::{
         Cmd, ImagesCommands, MigrateCommands, OptionalTargetArgs, ProjectCommands, PruneCommands,
         RequiredTargetArgs, SlidesCommands,
         SubCommands::{
-            Bib, Build, Images, Init, Migrate, Prepare, Project as ProjectCmd, Prune, Slide, Toc,
+            Bib, Build, Check, Clean, Doctor, Images, Init, Migrate, Prepare, Project as ProjectCmd, Prune, Slide, Toc,
         },
     },
     project::Project,
@@ -23,6 +23,7 @@ use slide_flow::{
             copy_images_and_collect_assets, copy_ipe_pdf, write_alias_redirects,
             write_ipe_redirects,
         },
+        maintenance::{check_project, clean_project, doctor},
         index::put_index,
         init::init,
         list::list,
@@ -84,15 +85,17 @@ fn runner() -> anyhow::Result<()> {
             concurrent,
             no_optimize_images,
             force,
+            dry_run,
         } => {
-            let slides = resolve_required_targets(&project, &targets)?;
+            let slides = resolve_optional_targets(&project, &targets)?;
             build_slides(
                 &project,
                 &slides,
                 concurrent,
                 !no_optimize_images,
-                targets.all,
+                all_targets(&targets),
                 force,
+                dry_run,
             )
         }
         Prepare {
@@ -104,23 +107,28 @@ fn runner() -> anyhow::Result<()> {
             no_optimize_images,
             concurrent,
             dry_run,
+            force,
         } => {
-            let slides = resolve_optional_targets_default_changed(&project, &targets)?;
+            let slides = resolve_optional_targets(&project, &targets)?;
             prepare(
                 &project,
                 &slides,
                 PrepareOptions {
                     refresh: !no_refresh,
-                    full_build: targets.all,
+                    full_build: all_targets(&targets),
                     toc: !no_toc,
                     bib: !no_bib,
                     build: !no_build,
                     optimize_images: !no_optimize_images,
                     concurrent,
                     dry_run,
+                    force,
                 },
             )
         }
+        Check => check_project(&project),
+        Doctor => doctor(&project),
+        Clean { cache, outputs, all } => clean_project(&project, cache || all, outputs || all),
         Toc { targets, quiet } => {
             let slides = resolve_required_targets(&project, &targets)?;
             update_toc(&slides, quiet)
@@ -169,6 +177,10 @@ fn runner() -> anyhow::Result<()> {
                 Ok(())
             }
             ImagesCommands::Clean => {
+                let output = validate_output_dir(&project)?;
+                slide_flow::publish::validate_cache_location(&project, &output)?;
+                let _session = BuildSession::new(&project)?;
+                OutputTransaction::recover(&project)?;
                 let cache_dir = clean_image_cache(&project)?;
                 println!("Removed image cache: {}", cache_dir.to_string_lossy());
                 Ok(())
@@ -225,6 +237,7 @@ struct PrepareOptions {
     optimize_images: bool,
     concurrent: usize,
     dry_run: bool,
+    force: bool,
 }
 
 fn resolve_required_targets(
@@ -242,18 +255,21 @@ fn resolve_required_targets(
     explicit_slides(project, &targets.directories)
 }
 
-fn resolve_optional_targets_default_changed(
+fn all_targets(targets: &OptionalTargetArgs) -> bool {
+    targets.all || (!targets.changed && targets.directories.is_empty())
+}
+
+fn resolve_optional_targets(
     project: &Project,
     targets: &OptionalTargetArgs,
 ) -> anyhow::Result<Vec<SlideData>> {
-    if targets.all {
+    if all_targets(targets) {
         return Ok(project.slides.clone());
     }
-
-    if targets.changed || targets.directories.is_empty() {
+    if targets.changed {
+        log::warn!("--changed selects Git working-tree changes only; prefer build without a target for content-based incremental builds");
         return changed_slides(project);
     }
-
     explicit_slides(project, &targets.directories)
 }
 
@@ -269,7 +285,9 @@ fn changed_slides(project: &Project) -> anyhow::Result<Vec<SlideData>> {
         .arg("-C")
         .arg(&project.root_dir)
         .arg("status")
-        .arg("--porcelain")
+        .arg("--porcelain=v1")
+        .arg("-z")
+        .arg("--untracked-files=all")
         .arg("--")
         .arg("src")
         .output()
@@ -283,30 +301,27 @@ fn changed_slides(project: &Project) -> anyhow::Result<Vec<SlideData>> {
         );
     }
 
+    // NUL-separated porcelain paths are unquoted, including Japanese
+    // names and whitespace. Rename/copy entries have a second path.
     let stdout = String::from_utf8(output.stdout)?;
     let mut dirs = BTreeSet::new();
-
-    for line in stdout.lines() {
-        let Some(path) = line.get(3..) else {
-            continue;
-        };
-        let path = path
-            .rsplit_once(" -> ")
-            .map(|(_, new_path)| new_path)
-            .unwrap_or(path)
-            .trim();
-        let path = Path::new(path);
-        let mut components = path.components();
-
-        if components.next().and_then(|c| c.as_os_str().to_str()) != Some("src") {
-            continue;
+    let mut records = stdout.split_terminator('\0');
+    while let Some(record) = records.next() {
+        let status = record.as_bytes().get(..2).ok_or_else(|| anyhow::anyhow!("invalid git status record"))?;
+        let path = record.get(3..).ok_or_else(|| anyhow::anyhow!("invalid git status path"))?;
+        let mut paths = vec![path];
+        if status.iter().any(|code| matches!(code, b'R' | b'C')) {
+            paths.push(records.next().ok_or_else(|| anyhow::anyhow!("missing git rename source"))?);
         }
-
-        let Some(slide_name) = components.next() else {
-            continue;
-        };
-
-        dirs.insert(PathBuf::from("src").join(slide_name.as_os_str()));
+        for path in paths {
+            let mut components = Path::new(path).components();
+            if components.next().and_then(|c| c.as_os_str().to_str()) != Some("src") {
+                continue;
+            }
+            if let Some(name) = components.next() {
+                dirs.insert(PathBuf::from("src").join(name.as_os_str()));
+            }
+        }
     }
 
     dirs.into_iter()
@@ -360,6 +375,12 @@ fn prepare(project: &Project, slides: &[SlideData], options: PrepareOptions) -> 
         print_planned_step(options.bib, "bib");
         print_planned_step(options.build, "build");
         print_planned_step(options.build, "prune stale outputs");
+        if options.build && !options.toc && !options.bib {
+            return build_slides(project, slides, options.concurrent, options.optimize_images, options.full_build, options.force, true);
+        }
+        if options.build {
+            println!("Exact rebuild decisions depend on the preceding source updates. Use build --dry-run after preparing.");
+        }
         return Ok(());
     }
 
@@ -379,6 +400,7 @@ fn prepare(project: &Project, slides: &[SlideData], options: PrepareOptions) -> 
             options.concurrent,
             options.optimize_images,
             options.full_build,
+            options.force,
             false,
         )?;
     }
@@ -423,14 +445,23 @@ fn build_slides(
     optimize_images: bool,
     full_build: bool,
     force: bool,
+    dry_run: bool,
 ) -> anyhow::Result<()> {
     if concurrent == 0 {
         anyhow::bail!("build concurrency must be at least 1");
     }
     let output = validate_output_dir(project)?;
     slide_flow::publish::validate_cache_location(project, &output)?;
-    let mut session = BuildSession::new(project)?;
-    OutputTransaction::recover(project)?;
+    let mut session = if dry_run {
+        if project.root_dir.join(".slide-flow/publication.toml").exists() {
+            anyhow::bail!("unfinished publication transaction; run slide-flow clean before previewing");
+        }
+        None
+    } else {
+        let session = BuildSession::new(project)?;
+        OutputTransaction::recover(project)?;
+        Some(session)
+    };
     let publication = Publication::plan(project)?;
     let mut roots = BTreeSet::new();
     for slide in slides {
@@ -509,6 +540,22 @@ fn build_slides(
         && previous.snapshot == snapshot
         && next.slides.len() == previous.slides.len()
         && next.slides.len() == inputs.slides.len();
+    if dry_run {
+        for root in &project.slides {
+            if roots.contains(&root.dir) && root.conf.draft.unwrap_or(false) {
+                log::info!("skip: {} (draft)", display_project_path(project, &root.dir));
+            }
+        }
+        let active: BTreeSet<_> = inputs.slides.keys()
+            .map(|root| incremental::slide_key(project, root))
+            .collect::<anyhow::Result<_>>()?;
+        for key in previous.slides.keys().filter(|key| !active.contains(*key)) {
+            log::info!("remove: {key} (no longer published)");
+        }
+        println!("{} slide(s) would rebuild; snapshot reconciliation: {}", dirty.len(), if unchanged { "not needed" } else { "needed" });
+        return Ok(());
+    }
+    let session = session.as_mut().expect("non-preview build has a session");
     if unchanged {
         session.check_interrupted()?;
         log::info!("no changes; keeping published snapshot");
@@ -523,7 +570,7 @@ fn build_slides(
     let stage_output = staged.root_dir.join(&staged.conf.output_dir);
     publication.clear_selected_files(&stage_output, &dirty)?;
     let mut rendered_assets =
-        render_slides(&staged, &dirty, &mut session, concurrent, optimize_images)?;
+        render_slides(&staged, &dirty, session, concurrent, optimize_images)?;
     write_project_index(&staged)?;
     publication.reconcile(&stage_output)?;
 
