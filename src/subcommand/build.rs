@@ -1,6 +1,7 @@
 //! build slides locally
 
 use std::{
+    collections::BTreeSet,
     fs,
     path::{Path, PathBuf},
     sync::Arc,
@@ -590,8 +591,17 @@ pub fn copy_images_html_with_options(
     slide: &Slide,
     optimize_images: bool,
 ) -> anyhow::Result<()> {
+    copy_images_and_collect_assets(project, slide, optimize_images).map(|_| ())
+}
+
+/// Return the shared public images materialized for this version.
+pub fn copy_images_and_collect_assets(
+    project: &Project,
+    slide: &Slide,
+    optimize_images: bool,
+) -> anyhow::Result<BTreeSet<String>> {
     if slide.conf.draft.unwrap_or(false) {
-        return Ok(());
+        return Ok(BTreeSet::new());
     }
     let report = if optimize_images && project.conf.images.enabled {
         Some(optimize_slide_images(
@@ -606,9 +616,11 @@ pub fn copy_images_html_with_options(
         None
     };
 
-    if let Some(report) = &report {
-        copy_optimized_images(project, report)?;
-    }
+    let assets = if let Some(report) = &report {
+        copy_optimized_images(project, report)?
+    } else {
+        BTreeSet::new()
+    };
 
     for stem in PublishPlan::for_slide(project, slide).html_paths {
         let target_images_dir = project
@@ -630,7 +642,7 @@ pub fn copy_images_html_with_options(
         }
     }
 
-    Ok(())
+    Ok(assets)
 }
 
 pub fn write_alias_redirects(
@@ -1002,9 +1014,10 @@ fn remove_legacy_html_image_cache(
     Ok(())
 }
 
-fn copy_optimized_images(project: &Project, report: &OptimizeReport) -> anyhow::Result<()> {
+fn copy_optimized_images(project: &Project, report: &OptimizeReport) -> anyhow::Result<BTreeSet<String>> {
+    let mut assets = BTreeSet::new();
     if report.is_empty() {
-        return Ok(());
+        return Ok(assets);
     }
 
     let target_dir = project
@@ -1014,13 +1027,15 @@ fn copy_optimized_images(project: &Project, report: &OptimizeReport) -> anyhow::
     std::fs::create_dir_all(&target_dir)?;
 
     for image in &report.images {
-        let Some(file_name) = image.cache_path().file_name() else {
-            continue;
-        };
-        std::fs::copy(image.cache_path(), target_dir.join(file_name))?;
+        let file_name = image.public_name()?;
+        let target = target_dir.join(&file_name);
+        if !target.exists() || crate::fingerprint::file_digest(&target)? != crate::fingerprint::file_digest(image.cache_path())? {
+            std::fs::copy(image.cache_path(), target)?;
+        }
+        assets.insert(file_name);
     }
 
-    Ok(())
+    Ok(assets)
 }
 
 fn optimized_html_images_dir() -> PathBuf {
