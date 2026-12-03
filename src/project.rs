@@ -61,7 +61,11 @@ impl Project {
             let conf_path = path.join("slide.toml");
             match fs::symlink_metadata(&conf_path) {
                 Ok(_) => slides.push(Self::get_slide_inner(root_dir, &path)?),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    if path.join("slide.md").is_file() || path.join("slide.ipe").is_file() {
+                        log::warn!("Skipping slide without slide.toml: {}", path.display());
+                    }
+                }
                 Err(e) => return Err(e).with_context(|| format!("cannot inspect {}", conf_path.display())),
             }
         }
