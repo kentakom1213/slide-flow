@@ -5,7 +5,7 @@ use std::{collections::HashSet, fs, path::PathBuf};
 use askama::Template;
 
 use crate::{
-    path::PublishPlan,
+    publish::Publication,
     project::Project,
     template::{IndexTemplate, PublishedSlide, ReadmeTemplate},
 };
@@ -14,6 +14,7 @@ use crate::{
 /// - index.html
 /// - README.md
 pub fn refresh_project_files(project: &Project) -> anyhow::Result<()> {
+    Publication::plan(project)?;
     // get slide configurations
     let slides = project
         .slides
@@ -73,43 +74,8 @@ pub fn prune_stale_outputs(project: &Project, apply: bool) -> anyhow::Result<()>
 }
 
 pub fn stale_output_files(project: &Project) -> anyhow::Result<Vec<PathBuf>> {
-    // files/directories not to be removed from output root
-    let mut retained_files: HashSet<String> = HashSet::new();
-    retained_files.insert("index.html".to_string());
-    // `<output_dir>/images/optimized` is public output referenced by generated HTML,
-    // not disposable internal cache. Keep the whole public images tree unless a
-    // future pruner understands asset references precisely.
-    retained_files.insert("images".to_string());
-
-    for slide in &project.slides {
-        if slide.conf.draft.unwrap_or(false) {
-            continue;
-        }
-
-        let plan = PublishPlan::for_slide(project, slide);
-
-        for stem in plan.html_stems {
-            retained_files.insert(stem);
-        }
-        for file_name in plan.latest_pdf_aliases {
-            retained_files.insert(file_name);
-        }
-        for alias in plan.alias_stems {
-            retained_files.insert(alias);
-        }
-        for stem in plan.versioned_pdf_stems {
-            retained_files.insert(stem + ".pdf");
-        }
-
-        for archived in project.get_archived_slides(slide)? {
-            if archived.conf.draft.unwrap_or(false) {
-                continue;
-            }
-            for stem in PublishPlan::for_slide(project, &archived).versioned_pdf_stems {
-                retained_files.insert(stem + ".pdf");
-            }
-        }
-    }
+    let plan = Publication::plan(project)?;
+    let retained_files: HashSet<_> = plan.retained_roots().map(|name| name.to_os_string()).collect();
 
     // output directory
     let output_dir = project.root_dir.join(&project.conf.output_dir);
@@ -122,7 +88,7 @@ pub fn stale_output_files(project: &Project) -> anyhow::Result<Vec<PathBuf>> {
         .filter_map(|entry| entry.ok())
         .map(|entry| entry.path())
         .filter(|path| {
-            let Some(name) = path.file_name().and_then(|v| v.to_str()) else {
+            let Some(name) = path.file_name() else {
                 return false;
             };
             !retained_files.contains(name)

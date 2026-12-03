@@ -10,6 +10,7 @@ use slide_flow::{
         },
     },
     project::Project,
+    publish::Publication,
     slide::Slide as SlideData,
     subcommand::{
         add::add,
@@ -317,6 +318,9 @@ fn update_bib(slides: &[SlideData]) -> anyhow::Result<()> {
 }
 
 fn prepare(project: &Project, slides: &[SlideData], options: PrepareOptions) -> anyhow::Result<()> {
+    if options.refresh || options.build {
+        Publication::plan(project)?;
+    }
     if options.dry_run {
         println!("Targets:");
         for slide in slides {
@@ -388,7 +392,15 @@ fn build_slides(
     if concurrent == 0 {
         anyhow::bail!("build concurrency must be at least 1");
     }
+    Publication::plan(project)?;
     let mut session = BuildSession::new(project)?;
+    let mut roots = BTreeSet::new();
+    for slide in slides {
+        let root = project.slides.iter().find(|root| slide.dir == root.dir || slide.dir.parent() == Some(root.dir.as_path()))
+            .ok_or_else(|| anyhow::anyhow!("unmanaged build target: {}", slide.dir.display()))?;
+        roots.insert(root.dir.clone());
+    }
+    let slides = project.slides.iter().filter(|slide| roots.contains(&slide.dir));
     let optimize_options = OptimizeOptions {
         dry_run: false,
         force: false,
@@ -397,6 +409,9 @@ fn build_slides(
     let mut preparation_failed = false;
 
     for target_slide in slides {
+        if target_slide.conf.draft.unwrap_or(false) {
+            continue;
+        }
         let Ok(archived_slides) = project.get_archived_slides(target_slide) else {
             preparation_failed = true;
             log::error!(
@@ -491,6 +506,9 @@ fn build_slides(
         let build_archived_html = root_path_strategy == PathStrategy::CanonicalWithRedirects;
 
         for archived in &archived_slides {
+            if archived.conf.draft.unwrap_or(false) {
+                continue;
+            }
             let mut archived = archived.clone();
             if root_path_strategy == PathStrategy::CanonicalWithRedirects {
                 archived.conf.path_strategy = Some(root_path_strategy);

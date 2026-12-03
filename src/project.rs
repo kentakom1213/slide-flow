@@ -3,8 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::bail;
-use itertools::Itertools;
+use anyhow::{bail, Context};
 
 use crate::{
     config::{PathStrategy, ProjectConf, SlideConf},
@@ -46,14 +45,31 @@ impl Project {
 
     /// get slide list
     fn get_slide_list(root_dir: &Path) -> anyhow::Result<Vec<Slide>> {
-        // get all directories in `src` directory
-        let slides = fs::read_dir(root_dir.join("src"))?
-            .filter_map(|e| e.ok())
-            .filter(|entry| entry.path().is_dir())
-            .filter_map(|dir| Self::get_slide_inner(root_dir, &dir.path()).ok())
-            // sort by directory name
-            .sorted_by(|a, b| a.dir.cmp(&b.dir))
-            .collect::<Vec<_>>();
+        let mut slides = Vec::new();
+        for entry in fs::read_dir(root_dir.join("src"))? {
+            let entry = entry?;
+            let path = entry.path();
+            let kind = entry.file_type()?;
+            if kind.is_symlink() && path.is_dir() {
+                bail!("symlinked slide directory is not supported: {}", path.display());
+            }
+            if !kind.is_dir() {
+                continue;
+            }
+            // Support directories without a slide are allowed.
+            let mut managed = false;
+            for name in ["slide.toml", "slide.md", "slide.ipe"] {
+                match fs::symlink_metadata(path.join(name)) {
+                    Ok(_) => managed = true,
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e.into()),
+                }
+            }
+            if managed {
+                slides.push(Self::get_slide_inner(root_dir, &path)?);
+            }
+        }
+        slides.sort_by(|a, b| a.dir.cmp(&b.dir));
 
         Ok(slides)
     }
@@ -69,13 +85,10 @@ impl Project {
         // path to config file
         let conf_path = dir.join("slide.toml");
         // read config file
-        let Ok(conf_str) = std::fs::read_to_string(&conf_path) else {
-            bail!(
-                "The slide config file does not exist: {}",
-                conf_path.to_string_lossy()
-            );
-        };
-        let conf: SlideConf = toml::from_str(&conf_str)?;
+        let conf_str = fs::read_to_string(&conf_path)
+            .with_context(|| format!("cannot read slide config {}", conf_path.display()))?;
+        let conf: SlideConf = toml::from_str(&conf_str)
+            .with_context(|| format!("invalid slide config {}", conf_path.display()))?;
 
         Ok(Slide { dir, conf })
     }
@@ -131,17 +144,35 @@ impl Project {
 
     /// get archived versions of a slide (src/<slide>/v*)
     pub fn get_archived_slides(&self, slide: &Slide) -> anyhow::Result<Vec<Slide>> {
-        let archived = fs::read_dir(&slide.dir)?
-            .filter_map(|e| e.ok())
-            .filter(|entry| entry.path().is_dir())
-            .filter(|entry| {
-                entry.file_name().to_str().is_some_and(|name| {
-                    name.starts_with('v') && name[1..].chars().all(|c| c.is_ascii_digit())
-                })
-            })
-            .filter_map(|entry| Self::get_slide_inner(&self.root_dir, &entry.path()).ok())
-            .sorted_by_key(|slide| slide.conf.version)
-            .collect();
+        let mut archived = Vec::new();
+        for entry in fs::read_dir(&slide.dir)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(number) = name.to_str().and_then(|s| s.strip_prefix('v')) else {
+                continue;
+            };
+            if number.is_empty() || !number.chars().all(|c| c.is_ascii_digit()) {
+                continue;
+            }
+            let kind = entry.file_type()?;
+            if kind.is_symlink() {
+                bail!("symlinked archive is not supported: {}", entry.path().display());
+            }
+            if !kind.is_dir() {
+                continue;
+            }
+            let version: u8 = number.parse()
+                .with_context(|| format!("invalid archive directory {}", entry.path().display()))?;
+            let item = Self::get_slide_inner(&self.root_dir, &entry.path())?;
+            if version == 0 || version >= slide.conf.version
+                || item.conf.version != version || number != version.to_string()
+            {
+                bail!("invalid archived version: {} (config version {}, latest version {})",
+                    item.dir.display(), item.conf.version, slide.conf.version);
+            }
+            archived.push(item);
+        }
+        archived.sort_by_key(|slide| slide.conf.version);
 
         Ok(archived)
     }
@@ -193,6 +224,29 @@ mod tests {
 
         let project = Project::get(root.to_path_buf()).unwrap();
         assert_eq!(project.slides.len(), 0);
+    }
+
+    #[test]
+    fn malformed_slide_config_is_not_silently_ignored() {
+        let tmp = tempfile::tempdir().unwrap();
+        init(tmp.path()).unwrap();
+        let dir = tmp.path().join("src/broken");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("slide.toml"), "not valid toml").unwrap();
+        assert!(Project::get(tmp.path().to_path_buf()).unwrap_err().to_string().contains("broken"));
+    }
+
+    #[test]
+    fn malformed_archive_is_not_silently_ignored() {
+        let tmp = tempfile::tempdir().unwrap();
+        init(tmp.path()).unwrap();
+        let project = Project::get(tmp.path().to_path_buf()).unwrap();
+        add(&project, "intro".to_string(), false, false, SlideType::Marp).unwrap();
+        let project = Project::get(tmp.path().to_path_buf()).unwrap();
+        bump(&project, "src/intro".into()).unwrap();
+        std::fs::write(tmp.path().join("src/intro/v1/slide.toml"), "broken").unwrap();
+        let project = Project::get(tmp.path().to_path_buf()).unwrap();
+        assert!(project.get_archived_slides(&project.slides[0]).is_err());
     }
 
     #[test]

@@ -575,6 +575,9 @@ pub fn copy_ipe_pdf(
     slide: &Slide,
     include_latest_alias: bool,
 ) -> anyhow::Result<()> {
+    if slide.conf.draft.unwrap_or(false) {
+        return Ok(());
+    }
     let source_pdf_path = slide.dir.join("slide.pdf");
     let output_dir = project
         .root_dir
@@ -609,6 +612,9 @@ pub fn copy_images_html_with_options(
     slide: &Slide,
     optimize_images: bool,
 ) -> anyhow::Result<()> {
+    if slide.conf.draft.unwrap_or(false) {
+        return Ok(());
+    }
     let report = if optimize_images && project.conf.images.enabled {
         Some(optimize_slide_images(
             project,
