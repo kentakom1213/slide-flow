@@ -10,7 +10,7 @@ use slide_flow::{
         },
     },
     project::Project,
-    publish::Publication,
+    publish::{validate_output_dir, Publication},
     slide::Slide as SlideData,
     subcommand::{
         add::add,
@@ -25,7 +25,8 @@ use slide_flow::{
         init::init,
         list::list,
         migrate::{apply, plan, status, ApplyOptions},
-        pre_commit::{prune_stale_outputs, refresh_project_files},
+        pre_commit::{prune_stale_outputs, refresh_project_files, refresh_project_readme, write_project_index},
+        transaction::OutputTransaction,
         slide::show,
         version::bump,
         workspace::BuildSession,
@@ -80,7 +81,7 @@ fn runner() -> anyhow::Result<()> {
             no_optimize_images,
         } => {
             let slides = resolve_required_targets(&project, &targets)?;
-            build_slides(&project, &slides, concurrent, !no_optimize_images)
+            build_slides(&project, &slides, concurrent, !no_optimize_images, targets.all)
         }
         Prepare {
             targets,
@@ -98,6 +99,7 @@ fn runner() -> anyhow::Result<()> {
                 &slides,
                 PrepareOptions {
                     refresh: !no_refresh,
+                    full_build: targets.all,
                     toc: !no_toc,
                     bib: !no_bib,
                     build: !no_build,
@@ -117,13 +119,25 @@ fn runner() -> anyhow::Result<()> {
         }
         Prune { command } => match command {
             PruneCommands::Outputs { dry_run, apply } => {
-                prune_stale_outputs(&project, apply && !dry_run)
+                if apply && !dry_run {
+                    validate_output_dir(&project)?;
+                    let _session = BuildSession::new(&project)?;
+                    OutputTransaction::recover(&project)?;
+                    prune_stale_outputs(&project, true)
+                } else {
+                    prune_stale_outputs(&project, false)
+                }
             }
         },
         ProjectCmd { command } => match command {
             ProjectCommands::List => list(&project),
             ProjectCommands::Show => show_project(&project),
-            ProjectCommands::Refresh => refresh_project_files(&project),
+            ProjectCommands::Refresh => {
+                validate_output_dir(&project)?;
+                let _session = BuildSession::new(&project)?;
+                OutputTransaction::recover(&project)?;
+                refresh_project_files(&project)
+            },
         },
         Images { command } => match command {
             ImagesCommands::Optimize {
@@ -192,6 +206,7 @@ fn runner() -> anyhow::Result<()> {
 
 struct PrepareOptions {
     refresh: bool,
+    full_build: bool,
     toc: bool,
     bib: bool,
     build: bool,
@@ -318,10 +333,10 @@ fn update_bib(slides: &[SlideData]) -> anyhow::Result<()> {
 }
 
 fn prepare(project: &Project, slides: &[SlideData], options: PrepareOptions) -> anyhow::Result<()> {
-    if options.refresh || options.build {
-        Publication::plan(project)?;
-    }
     if options.dry_run {
+        if options.refresh || options.build {
+            Publication::plan(project)?;
+        }
         println!("Targets:");
         for slide in slides {
             println!("- {}", display_project_path(project, &slide.dir));
@@ -337,7 +352,7 @@ fn prepare(project: &Project, slides: &[SlideData], options: PrepareOptions) -> 
     }
 
     if options.refresh {
-        refresh_project_files(project)?;
+        refresh_project_readme(project)?;
     }
     if options.toc {
         update_toc(slides, true)?;
@@ -346,8 +361,7 @@ fn prepare(project: &Project, slides: &[SlideData], options: PrepareOptions) -> 
         update_bib(slides)?;
     }
     if options.build {
-        build_slides(project, slides, options.concurrent, options.optimize_images)?;
-        prune_stale_outputs(project, true)?;
+        build_slides(project, slides, options.concurrent, options.optimize_images, options.full_build)?;
     }
 
     Ok(())
@@ -388,12 +402,15 @@ fn build_slides(
     slides: &[SlideData],
     concurrent: usize,
     optimize_images: bool,
+    full_build: bool,
 ) -> anyhow::Result<()> {
     if concurrent == 0 {
         anyhow::bail!("build concurrency must be at least 1");
     }
-    Publication::plan(project)?;
+    validate_output_dir(project)?;
     let mut session = BuildSession::new(project)?;
+    OutputTransaction::recover(project)?;
+    let publication = Publication::plan(project)?;
     let mut roots = BTreeSet::new();
     for slide in slides {
         let root = project
@@ -403,10 +420,27 @@ fn build_slides(
             .ok_or_else(|| anyhow::anyhow!("unmanaged build target: {}", slide.dir.display()))?;
         roots.insert(root.dir.clone());
     }
-    let slides = project
-        .slides
-        .iter()
-        .filter(|slide| roots.contains(&slide.dir));
+    // All renderers keep their existing project-relative reference base.
+    // Only the output directory changes, to a sibling of the live directory.
+    let transaction = OutputTransaction::begin(project, !full_build)?;
+    let staged = transaction.staged_project(project)?;
+    let output = staged.root_dir.join(&staged.conf.output_dir);
+    publication.clear_selected_files(&output, &roots)?;
+    render_slides(&staged, &roots, &mut session, concurrent, optimize_images)?;
+    write_project_index(&staged)?;
+    publication.reconcile(&output)?;
+    session.check_interrupted()?;
+    transaction.commit()
+}
+
+fn render_slides(
+    project: &Project,
+    roots: &BTreeSet<PathBuf>,
+    session: &mut BuildSession,
+    concurrent: usize,
+    optimize_images: bool,
+) -> anyhow::Result<()> {
+    let slides = project.slides.iter().filter(|slide| roots.contains(&slide.dir));
     let optimize_options = OptimizeOptions {
         dry_run: false,
         force: false,

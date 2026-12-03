@@ -161,6 +161,71 @@ impl Publication {
         Ok(())
     }
 
+    /// Remove expected files of selected slides from a copied snapshot before
+    /// rendering. A successful no-op renderer must not pass validation using
+    /// old files. Asset directories are replaced by the existing renderer.
+    pub fn clear_selected_files(
+        &self,
+        output: &Path,
+        roots: &std::collections::BTreeSet<PathBuf>,
+    ) -> anyhow::Result<()> {
+        for (path, claim) in &self.claims {
+            if claim.directory || !roots.iter().any(|root| claim.owner.starts_with(root)) {
+                continue;
+            }
+            match fs::remove_file(output.join(path)) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(())
+    }
+
+    /// Reconcile a dedicated generated snapshot against the current plan.
+    /// Asset directories are opaque for now; shared assets are pruned by a
+    /// full build, not by guessing image references on partial builds.
+    pub fn reconcile(&self, output: &Path) -> anyhow::Result<()> {
+        self.reconcile_dir(output, Path::new(""))?;
+        for (path, claim) in &self.claims {
+            validate_existing_path(output, path, claim.directory)?;
+            if !claim.directory && !output.join(path).is_file() {
+                bail!(
+                    "missing expected output {} (run build --all to rebuild a complete snapshot)",
+                    path.display()
+                );
+            }
+        }
+        Ok(())
+    }
+
+    fn reconcile_dir(&self, output: &Path, relative: &Path) -> anyhow::Result<()> {
+        for entry in fs::read_dir(output.join(relative))? {
+            let entry = entry?;
+            let path = relative.join(entry.file_name());
+            let kind = entry.file_type()?;
+            if kind.is_symlink() || (!kind.is_file() && !kind.is_dir()) {
+                bail!("unexpected file type in staged output: {}", path.display());
+            }
+            if let Some(claim) = self.claims.get(&path) {
+                if kind.is_dir() != claim.directory {
+                    bail!("unexpected file type in staged output: {}", path.display());
+                }
+                // Check opaque assets for special files without pruning them.
+                if claim.directory {
+                    validate_asset_tree(&entry.path())?;
+                }
+            } else if kind.is_dir() && self.claims.keys().any(|expected| expected.starts_with(&path)) {
+                self.reconcile_dir(output, &path)?;
+            } else if kind.is_dir() {
+                fs::remove_dir_all(entry.path())?;
+            } else {
+                fs::remove_file(entry.path())?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn retained_roots(&self) -> impl Iterator<Item = &std::ffi::OsStr> {
         self.claims.keys().filter_map(|path| path.iter().next())
     }
@@ -184,8 +249,12 @@ fn validate_relative(path: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn validate_output_dir(project: &Project) -> anyhow::Result<PathBuf> {
-    let path = Path::new(&project.conf.output_dir);
+pub fn validate_output_dir(project: &Project) -> anyhow::Result<PathBuf> {
+    validate_output_location(&project.root_dir, &project.conf.output_dir)
+}
+
+pub(crate) fn validate_output_location(root: &Path, configured: &str) -> anyhow::Result<PathBuf> {
+    let path = Path::new(configured);
     let parts: Vec<_> = path
         .components()
         .filter(|part| *part != Component::CurDir)
@@ -211,7 +280,10 @@ fn validate_output_dir(project: &Project) -> anyhow::Result<PathBuf> {
     {
         bail!("output_dir overlaps project data: {}", path.display());
     }
-    let mut current = project.root_dir.clone();
+    if parts.iter().any(|part| part.as_os_str().to_string_lossy().starts_with(".slide-flow-")) {
+        bail!("output_dir uses a reserved transaction path: {}", path.display());
+    }
+    let mut current = root.to_path_buf();
     for part in parts {
         current.push(part.as_os_str());
         match fs::symlink_metadata(&current) {
@@ -225,6 +297,19 @@ fn validate_output_dir(project: &Project) -> anyhow::Result<PathBuf> {
         }
     }
     Ok(current)
+}
+
+fn validate_asset_tree(dir: &Path) -> anyhow::Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            validate_asset_tree(&entry.path())?;
+        } else if !kind.is_file() {
+            bail!("unexpected asset file type: {}", entry.path().display());
+        }
+    }
+    Ok(())
 }
 
 fn validate_existing_path(root: &Path, relative: &Path, directory: bool) -> anyhow::Result<()> {

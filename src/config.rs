@@ -4,7 +4,7 @@ use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
 /// configuration for project
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProjectConf {
     /// name of the project
     pub name: String,
@@ -192,7 +192,7 @@ fn default_jpeg_quality() -> u8 {
 }
 
 /// template configuration
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TemplateConf {
     /// template for slide
     pub slide: String,
@@ -214,7 +214,7 @@ impl Default for TemplateConf {
 }
 
 /// build configuration
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BuildConf {
     /// theme directory
     pub theme_dir: String,

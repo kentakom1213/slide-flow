@@ -78,6 +78,18 @@ impl Drop for BuildLock {
 }
 
 impl BuildSession {
+    /// Do not publish a snapshot when a signal arrived during synchronous
+    /// staging or validation. Prefer the signal if it is already ready.
+    pub fn check_interrupted(&mut self) -> anyhow::Result<()> {
+        self.runtime.block_on(async {
+            tokio::select! {
+                biased;
+                _ = self.interrupt.wait() => anyhow::bail!("build interrupted"),
+                _ = std::future::ready(()) => Ok(()),
+            }
+        })
+    }
+
     pub fn new(project: &Project) -> anyhow::Result<Self> {
         let state = project.root_dir.join(".slide-flow");
         fs::create_dir_all(&state)?;
