@@ -145,3 +145,31 @@ fn incremental_build_skips_unchanged_and_rebuilds_only_changed_slide() {
         .output().unwrap());
     assert_eq!(fs::read_to_string(&log).unwrap().lines().count() - before, first_count);
 }
+
+#[test]
+fn corrupt_output_and_missing_state_trigger_rebuild() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    setup(root);
+    renderer(root, "printf data > \"$out\"");
+    assert_success(build(root, "--all"));
+    let log = root.join("render.log");
+    let count = || fs::read_to_string(&log).unwrap().lines().count();
+    let initial = count();
+
+    let pdf = root.join("output/second_v1.pdf");
+    fs::write(&pdf, "oops").unwrap();
+    assert_success(build(root, "--all"));
+    assert_eq!(fs::read_to_string(&pdf).unwrap(), "data");
+    assert!(count() > initial && count() < initial * 2);
+
+    let before = count();
+    fs::remove_file(root.join(".slide-flow/build-state.toml")).unwrap();
+    assert_success(build(root, "--all"));
+    assert_eq!(count() - before, initial);
+
+    let before = count();
+    fs::write(root.join(".slide-flow/build-state.toml"), "not valid toml").unwrap();
+    assert_success(build(root, "--all"));
+    assert_eq!(count() - before, initial);
+}

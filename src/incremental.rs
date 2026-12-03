@@ -161,11 +161,12 @@ pub fn inputs(project: &Project, optimize_images: bool) -> anyhow::Result<BTreeM
         field(&mut hash, slide_key(project, &slide.dir)?.as_bytes());
         field(&mut hash, tree_digest(&slide.dir)?.as_bytes());
         if uses_parent_refs(&slide.dir)? {
-            let digest = match &all_sources {
-                Some(value) => value,
-                None => all_sources.insert(tree_digest(&src)?),
-            };
-            field(&mut hash, digest.as_bytes());
+            if all_sources.is_none() {
+                all_sources = Some(tree_digest(&src)?);
+            }
+            if let Some(digest) = &all_sources {
+                field(&mut hash, digest.as_bytes());
+            }
         }
         result.insert(slide.dir.clone(), hash.finalize().to_hex().to_string());
     }

@@ -189,7 +189,7 @@ fn optimize_image_refs(
     }
 
     let mut images = Vec::new();
-    let mut tools = BTreeMap::new();
+    let mut tools: BTreeMap<String, String> = BTreeMap::new();
     for image_ref in refs {
         let extension = image_ref
             .path
@@ -503,5 +503,23 @@ mod tests {
             .to_string()
             .contains("refusing to remove public image output directory"));
         assert!(public_image.exists());
+    }
+}
+
+#[cfg(test)]
+mod cache_fingerprint_tests {
+    use super::*;
+
+    #[test]
+    fn same_size_image_change_invalidates_cache() {
+        let tmp = tempfile::tempdir().unwrap();
+        let image = tmp.path().join("test.png");
+        let conf = ImagesConf::default();
+        fs::write(&image, b"abc").unwrap();
+        let first = cache_key(&image, &conf, "png", "optimizer-v1").unwrap();
+        fs::write(&image, b"def").unwrap();
+        let second = cache_key(&image, &conf, "png", "optimizer-v1").unwrap();
+        assert_ne!(first, second);
+        assert_ne!(second, cache_key(&image, &conf, "png", "optimizer-v2").unwrap());
     }
 }

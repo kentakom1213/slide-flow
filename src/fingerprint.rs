@@ -90,8 +90,11 @@ pub fn tool_identity(root: &Path, program: &str) -> anyhow::Result<String> {
     match Command::new(program).current_dir(root).arg("--version").output() {
         Ok(output) => {
             field(&mut hash, output.status.to_string().as_bytes());
-            field(&mut hash, &output.stdout);
-            field(&mut hash, &output.stderr);
+            // Stderr can contain transient browser/sandbox diagnostics
+            // with process IDs or timestamps, not tool version information.
+            if output.status.success() {
+                field(&mut hash, &output.stdout);
+            }
         }
         Err(e) => field(&mut hash, format!("unavailable: {:?}", e.kind()).as_bytes()),
     }
