@@ -25,9 +25,11 @@ use slide_flow::{
         init::init,
         list::list,
         migrate::{apply, plan, status, ApplyOptions},
-        pre_commit::{prune_stale_outputs, refresh_project_files, refresh_project_readme, write_project_index},
-        transaction::OutputTransaction,
+        pre_commit::{
+            prune_stale_outputs, refresh_project_files, refresh_project_readme, write_project_index,
+        },
         slide::show,
+        transaction::OutputTransaction,
         version::bump,
         workspace::BuildSession,
     },
@@ -81,7 +83,13 @@ fn runner() -> anyhow::Result<()> {
             no_optimize_images,
         } => {
             let slides = resolve_required_targets(&project, &targets)?;
-            build_slides(&project, &slides, concurrent, !no_optimize_images, targets.all)
+            build_slides(
+                &project,
+                &slides,
+                concurrent,
+                !no_optimize_images,
+                targets.all,
+            )
         }
         Prepare {
             targets,
@@ -137,7 +145,7 @@ fn runner() -> anyhow::Result<()> {
                 let _session = BuildSession::new(&project)?;
                 OutputTransaction::recover(&project)?;
                 refresh_project_files(&project)
-            },
+            }
         },
         Images { command } => match command {
             ImagesCommands::Optimize {
@@ -361,7 +369,13 @@ fn prepare(project: &Project, slides: &[SlideData], options: PrepareOptions) -> 
         update_bib(slides)?;
     }
     if options.build {
-        build_slides(project, slides, options.concurrent, options.optimize_images, options.full_build)?;
+        build_slides(
+            project,
+            slides,
+            options.concurrent,
+            options.optimize_images,
+            options.full_build,
+        )?;
     }
 
     Ok(())
@@ -441,7 +455,10 @@ fn render_slides(
     concurrent: usize,
     optimize_images: bool,
 ) -> anyhow::Result<()> {
-    let slides = project.slides.iter().filter(|slide| roots.contains(&slide.dir));
+    let slides = project
+        .slides
+        .iter()
+        .filter(|slide| roots.contains(&slide.dir));
     let optimize_options = OptimizeOptions {
         dry_run: false,
         force: false,

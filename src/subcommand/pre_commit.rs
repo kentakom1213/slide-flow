@@ -44,7 +44,11 @@ pub fn refresh_project_readme(project: &Project) -> anyhow::Result<()> {
 
 /// Generate the index in the supplied output directory, including staging.
 pub fn write_project_index(project: &Project) -> anyhow::Result<()> {
-    let slides = project.slides.iter().map(|slide| PublishedSlide::from_slide(project, slide)).collect::<Vec<_>>();
+    let slides = project
+        .slides
+        .iter()
+        .map(|slide| PublishedSlide::from_slide(project, slide))
+        .collect::<Vec<_>>();
     let index_temp = IndexTemplate { slides: &slides };
     let output_dir = project.root_dir.join(&project.conf.output_dir);
     fs::create_dir_all(&output_dir)?;

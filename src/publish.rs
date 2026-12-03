@@ -215,7 +215,12 @@ impl Publication {
                 if claim.directory {
                     validate_asset_tree(&entry.path())?;
                 }
-            } else if kind.is_dir() && self.claims.keys().any(|expected| expected.starts_with(&path)) {
+            } else if kind.is_dir()
+                && self
+                    .claims
+                    .keys()
+                    .any(|expected| expected.starts_with(&path))
+            {
                 self.reconcile_dir(output, &path)?;
             } else if kind.is_dir() {
                 fs::remove_dir_all(entry.path())?;
@@ -253,7 +258,10 @@ pub fn validate_output_dir(project: &Project) -> anyhow::Result<PathBuf> {
     // The transaction journal and lock must not be redirected into the output.
     let state = project.root_dir.join(".slide-flow");
     match fs::symlink_metadata(&state) {
-        Ok(meta) if !meta.is_dir() => bail!("project state must be a real directory: {}", state.display()),
+        Ok(meta) if !meta.is_dir() => bail!(
+            "project state must be a real directory: {}",
+            state.display()
+        ),
         Ok(_) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(e.into()),
@@ -265,15 +273,24 @@ pub fn validate_output_dir(project: &Project) -> anyhow::Result<PathBuf> {
 /// optimization or legacy cache cleanup to write into the live output tree.
 pub fn validate_cache_location(project: &Project, output: &Path) -> anyhow::Result<()> {
     let configured = Path::new(&project.conf.images.cache_dir);
-    let parts: Vec<_> = configured.components().filter(|part| *part != Component::CurDir).collect();
-    if parts.is_empty() || parts.iter().any(|part| !matches!(part, Component::Normal(_))) {
+    let parts: Vec<_> = configured
+        .components()
+        .filter(|part| *part != Component::CurDir)
+        .collect();
+    if parts.is_empty()
+        || parts
+            .iter()
+            .any(|part| !matches!(part, Component::Normal(_)))
+    {
         bail!("images.cache_dir must be a project-relative directory for staged builds");
     }
     let mut cache = project.root_dir.clone();
     for part in parts {
         cache.push(part.as_os_str());
         match fs::symlink_metadata(&cache) {
-            Ok(meta) if !meta.is_dir() => bail!("image cache must be a real directory: {}", cache.display()),
+            Ok(meta) if !meta.is_dir() => {
+                bail!("image cache must be a real directory: {}", cache.display())
+            }
             Ok(_) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
@@ -312,8 +329,15 @@ pub(crate) fn validate_output_location(root: &Path, configured: &str) -> anyhow:
     {
         bail!("output_dir overlaps project data: {}", path.display());
     }
-    if parts.iter().any(|part| part.as_os_str().to_string_lossy().starts_with(".slide-flow-")) {
-        bail!("output_dir uses a reserved transaction path: {}", path.display());
+    if parts.iter().any(|part| {
+        part.as_os_str()
+            .to_string_lossy()
+            .starts_with(".slide-flow-")
+    }) {
+        bail!(
+            "output_dir uses a reserved transaction path: {}",
+            path.display()
+        );
     }
     let mut current = root.to_path_buf();
     for part in parts {

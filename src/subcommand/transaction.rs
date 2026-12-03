@@ -38,7 +38,11 @@ impl Journal {
         let parent = live.parent().context("output directory has no parent")?;
         let stage = parent.join(format!(".slide-flow-stage-{id}"));
         let backup = parent.join(format!(".slide-flow-backup-{id}"));
-        Ok(Locations { live, stage, backup })
+        Ok(Locations {
+            live,
+            stage,
+            backup,
+        })
     }
 }
 
@@ -56,7 +60,8 @@ impl OutputTransaction {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
             Err(e) => return Err(e.into()),
         };
-        let journal: Journal = toml::from_str(&contents).context("invalid publication transaction journal")?;
+        let journal: Journal =
+            toml::from_str(&contents).context("invalid publication transaction journal")?;
         let paths = journal.locations(&project.root_dir)?;
         recover_paths(&journal_path, &paths)?;
         log::info!("recovered interrupted publication transaction");
@@ -83,12 +88,19 @@ impl OutputTransaction {
         }
         // Install the journal before any stage or backup is created.
         let temporary = journal_path.with_extension(format!("{}.tmp", journal.id));
-        let mut file = OpenOptions::new().write(true).create_new(true).open(&temporary)?;
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)?;
         file.write_all(toml::to_string(&journal)?.as_bytes())?;
         file.sync_all()?;
         drop(file);
         fs::rename(&temporary, &journal_path)?;
-        let transaction = Self { journal_path, paths, finished: false };
+        let transaction = Self {
+            journal_path,
+            paths,
+            finished: false,
+        };
         fs::create_dir(&transaction.paths.stage)?;
         if preserve_previous && real_directory_exists(&transaction.paths.live)? {
             copy_tree(&transaction.paths.live, &transaction.paths.stage)?;
@@ -98,9 +110,18 @@ impl OutputTransaction {
 
     pub fn staged_project(&self, project: &Project) -> anyhow::Result<Project> {
         let mut conf = project.conf.clone();
-        conf.output_dir = self.paths.stage.strip_prefix(&project.root_dir)?
-            .to_str().context("staging path must be UTF-8")?.to_string();
-        Ok(Project { root_dir: project.root_dir.clone(), conf, slides: project.slides.clone() })
+        conf.output_dir = self
+            .paths
+            .stage
+            .strip_prefix(&project.root_dir)?
+            .to_str()
+            .context("staging path must be UTF-8")?
+            .to_string();
+        Ok(Project {
+            root_dir: project.root_dir.clone(),
+            conf,
+            slides: project.slides.clone(),
+        })
     }
 
     /// The two renames are recoverable, but not an atomic exchange as a pair.
@@ -110,8 +131,7 @@ impl OutputTransaction {
             fs::rename(&self.paths.live, &self.paths.backup)
                 .context("cannot move previous output to backup")?;
         }
-        fs::rename(&self.paths.stage, &self.paths.live)
-            .context("cannot install staged output")?;
+        fs::rename(&self.paths.stage, &self.paths.live).context("cannot install staged output")?;
         self.finished = true;
         // The new snapshot is installed. If cleanup fails, retain the
         // journal so the next cooperating operation can finish cleanup.
@@ -180,7 +200,10 @@ fn copy_tree(source: &Path, destination: &Path) -> anyhow::Result<()> {
         } else if kind.is_file() {
             fs::copy(entry.path(), target)?;
         } else {
-            bail!("cannot copy special file into staging: {}", entry.path().display());
+            bail!(
+                "cannot copy special file into staging: {}",
+                entry.path().display()
+            );
         }
     }
     Ok(())

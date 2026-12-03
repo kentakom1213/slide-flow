@@ -17,9 +17,20 @@ fn setup(root: &Path) {
     init(root).unwrap();
     let mut project = Project::get(root.to_path_buf()).unwrap();
     add(&project, "first".to_string(), false, false, SlideType::Marp).unwrap();
-    add(&project, "second".to_string(), false, false, SlideType::Marp).unwrap();
+    add(
+        &project,
+        "second".to_string(),
+        false,
+        false,
+        SlideType::Marp,
+    )
+    .unwrap();
     project.conf.build.marp_binary = root.join("fake-marp").to_str().unwrap().to_string();
-    fs::write(root.join("config.toml"), toml::to_string(&project.conf).unwrap()).unwrap();
+    fs::write(
+        root.join("config.toml"),
+        toml::to_string(&project.conf).unwrap(),
+    )
+    .unwrap();
 }
 
 fn renderer(root: &Path, body: &str) {
@@ -49,7 +60,11 @@ fn build(root: &Path, target: &str) -> Output {
 }
 
 fn assert_success(output: Output) {
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 #[test]
