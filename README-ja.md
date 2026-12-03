@@ -34,8 +34,11 @@ slide-flow project list
 
 ```txt
 slide-flow init
-slide-flow build <DIR>... | --all | --changed
-slide-flow prepare [<DIR>... | --all | --changed]
+slide-flow build [<DIR>... | --all | --changed] [--force] [--dry-run]
+slide-flow prepare [<DIR>... | --all | --changed] [--force] [--dry-run]
+slide-flow check
+slide-flow doctor
+slide-flow clean [--cache] [--outputs] [--all]
 slide-flow toc <DIR>... | --all | --changed
 slide-flow bib <DIR>... | --all | --changed
 slide-flow slide <COMMAND>
@@ -183,8 +186,9 @@ slide-flow bib src/my-first-slide
 slide-flow build src/my-first-slide
 slide-flow build src/my-first-slide src/another-slide
 slide-flow build src/my-first-slide --concurrent 8
-slide-flow build --all
-slide-flow build --changed
+slide-flow build
+slide-flow build --dry-run
+slide-flow build --force
 ```
 
 Marp スライドでは Marp CLI を呼び出し，HTML と PDF を生成します，Ipe スライドでは `slide.pdf` を出力先へコピーします，`src/<slide>/v*/` の archived version は versioned PDF としてビルドされます，`canonical-with-redirects` では archived Marp version の versioned HTML と OGP 画像も生成されます，
@@ -197,19 +201,19 @@ Marp スライドでは Marp CLI を呼び出し，HTML と PDF を生成しま�
 slide-flow prepare
 ```
 
-`prepare` はデフォルトで changed slides を対象にし，project refresh，table of contents 更新，bibliography 更新，build，stale output pruning を実行します，対象と実行予定の step は次で確認できます，
+`prepare` はデフォルトで全管理対象スライドを対象にし，README・目次・文献情報の更新と差分ビルドを実行します．`--no-build` では公開成果物を変更せず，ソース側の準備だけを行います．対象と実行予定の処理は次で確認できます．
 
 ```bash
 slide-flow prepare --dry-run
 ```
 
-hook では staging を `slide-flow` の外に置く使い方を推奨します，
+整形やデプロイは `slide-flow` の外で行う構成を推奨します．
 
 ```bash
 slide-flow prepare --no-build
 dprint fmt
-slide-flow build --changed --concurrent 4
-git add docs README.md src
+slide-flow build --concurrent 4
+# 利用しているホスティングサービスへ生成済み成果物をデプロイ
 ```
 
 stale output pruning は明示的に実行することもできます，`--apply` を渡さない場合は dry-run として動作します，
@@ -374,3 +378,24 @@ path_strategy = "canonical-with-redirects"
 ## License
 
 `slide-flow` は MIT License です，詳細は [LICENSE](LICENSE) を参照してください，
+
+## 差分ビルドと安全な公開
+
+`build` はデフォルトで全スライドを走査し，内容・設定・テーマ・外部ツールなどのハッシュに基づき，変更されたスライドだけを再ビルドします．`--all` は互換性のため残しています．`--changed` は Git の未コミットの変更だけを対象にする従来のオプションです．コミット済みの変更や成果物の欠損も検出する通常の `build` を推奨します．`--force` で強制再ビルドできます．差分判定の単位はスライドルートで，過去バージョンも含まれます．
+
+`build --dry-run` はファイルを変更せず，再ビルドの対象と理由を表示します（外部ツールのバージョン確認は実行します）．`prepare --dry-run` はソース更新の予定を表示します．`--no-toc --no-bib` を併用した場合はビルドの判定も表示します．dry-run はロックを取得しないため，同時に通常のビルドを実行しないでください．
+
+通常のビルドでは別ディレクトリに成果物を作成し，すべての生成・検証が成功した場合に公開ディレクトリを置き換えます．中断された公開処理は次回のビルドで復旧します．デプロイはビルドの成功後に行い，公開ディレクトリの置き換えと並行して実行しないでください．画像の共有・重複排除と未使用画像の回収も行います．`images/optimized/` は自動生成専用です．
+
+## メンテナンスと v0.6 への移行
+
+```bash
+slide-flow check          # 設定・公開パス・必要な入力ファイルの検証
+slide-flow doctor         # 外部ツールとプロジェクトの確認
+slide-flow clean          # 中断処理の復旧・一時ファイルの削除
+slide-flow clean --cache  # 画像キャッシュ・差分ビルド状態も削除
+slide-flow clean --outputs # ローカルの公開成果物を明示的に削除
+slide-flow clean --all    # キャッシュと公開成果物を削除
+```
+
+通常の `clean` では公開成果物を削除しません．キャッシュ削除は `.slide-flow/cache/` 内に限定しています．`.slide-flow/` と生成済み公開ディレクトリは Git の管理対象外にしてください．更新後の初回ビルドでは差分ビルド状態が再構築されます．既存の公開 URL の変更は不要です．`secret` は非掲載 URL であり，アクセス制御ではありません．`check`・`doctor` は画像・外部依存関係・ブラウザの完全な動作検証ではありません．

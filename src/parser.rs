@@ -24,10 +24,10 @@ pub struct Cmd {
 pub enum SubCommands {
     /// Initialize project
     Init,
-    /// Build slide
+    /// Incrementally build slides (all slides by default)
     Build {
         #[command(flatten)]
-        targets: RequiredTargetArgs,
+        targets: OptionalTargetArgs,
         /// max concurrent build
         #[clap(long, default_value = "4")]
         concurrent: usize,
@@ -37,12 +37,15 @@ pub enum SubCommands {
         /// rebuild selected slides even when their fingerprints match
         #[clap(long)]
         force: bool,
+        /// show rebuild decisions without changing project files
+        #[clap(long)]
+        dry_run: bool,
     },
     /// Prepare slides for publishing
     Prepare {
         #[command(flatten)]
         targets: OptionalTargetArgs,
-        /// skip project README and index refresh
+        /// skip project README refresh
         #[clap(long)]
         no_refresh: bool,
         /// skip table of contents updates
@@ -63,6 +66,25 @@ pub enum SubCommands {
         /// show planned steps without writing files
         #[clap(long)]
         dry_run: bool,
+        /// force rebuild of selected slides
+        #[clap(long, conflicts_with = "no_build")]
+        force: bool,
+    },
+    /// Validate project configuration, publication paths and source files
+    Check,
+    /// Report build-tool availability
+    Doctor,
+    /// Recover interrupted builds and clean temporary files
+    Clean {
+        /// also remove image cache and build fingerprints
+        #[clap(long)]
+        cache: bool,
+        /// also remove the generated output tree
+        #[clap(long)]
+        outputs: bool,
+        /// remove both caches and generated outputs
+        #[clap(long)]
+        all: bool,
     },
     /// Put table of contents into slides
     Toc {
@@ -337,10 +359,25 @@ mod tests {
     }
 
     #[test]
-    fn rejects_build_without_target() {
-        let err = Cmd::try_parse_from(["slide-flow", "build"]).unwrap_err();
+    fn parses_build_without_target() {
+        let cmd = Cmd::try_parse_from(["slide-flow", "build"]).unwrap();
+        assert!(
+            matches!(cmd.subcommand, SubCommands::Build { targets, dry_run: false, force: false, .. }
+            if targets.directories.is_empty() && !targets.all && !targets.changed)
+        );
+    }
 
-        assert_eq!(err.kind(), clap::error::ErrorKind::MissingRequiredArgument);
+    #[test]
+    fn parses_build_dry_run_and_force() {
+        let cmd = Cmd::try_parse_from(["slide-flow", "build", "--dry-run", "--force"]).unwrap();
+        assert!(matches!(
+            cmd.subcommand,
+            SubCommands::Build {
+                dry_run: true,
+                force: true,
+                ..
+            }
+        ));
     }
 
     #[test]

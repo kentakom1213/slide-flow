@@ -34,8 +34,11 @@ Top-level commands:
 
 ```txt
 slide-flow init
-slide-flow build <DIR>... | --all | --changed
-slide-flow prepare [<DIR>... | --all | --changed]
+slide-flow build [<DIR>... | --all | --changed] [--force] [--dry-run]
+slide-flow prepare [<DIR>... | --all | --changed] [--force] [--dry-run]
+slide-flow check
+slide-flow doctor
+slide-flow clean [--cache] [--outputs] [--all]
 slide-flow toc <DIR>... | --all | --changed
 slide-flow bib <DIR>... | --all | --changed
 slide-flow slide <COMMAND>
@@ -183,8 +186,9 @@ Build one or more slides:
 slide-flow build src/my-first-slide
 slide-flow build src/my-first-slide src/another-slide
 slide-flow build src/my-first-slide --concurrent 8
-slide-flow build --all
-slide-flow build --changed
+slide-flow build
+slide-flow build --dry-run
+slide-flow build --force
 ```
 
 For Marp slides, `slide-flow` invokes Marp and builds HTML and PDF artifacts. For Ipe slides, it copies `slide.pdf` into the output directory. Archived versions under `src/<slide>/v*/` are built as versioned PDFs; with `canonical-with-redirects`, archived Marp versions also get versioned HTML and OGP images.
@@ -197,19 +201,19 @@ Run the standard publish preparation pipeline:
 slide-flow prepare
 ```
 
-By default, `prepare` targets changed slides and runs project refresh, table of contents updates, bibliography updates, builds, and stale output pruning. Preview the selected targets and planned steps:
+By default, `prepare` targets all managed slides and refreshes the README, updates current table of contents and bibliography, then builds incrementally and reconciles the output. `prepare --no-build` updates sources without publishing. Preview the selected targets and planned steps:
 
 ```bash
 slide-flow prepare --dry-run
 ```
 
-Recommended hook usage keeps staging outside `slide-flow`:
+A local publishing workflow keeps formatting and deployment outside `slide-flow`:
 
 ```bash
 slide-flow prepare --no-build
 dprint fmt
-slide-flow build --changed --concurrent 4
-git add docs README.md src
+slide-flow build --concurrent 4
+ # Deploy the generated output with your preferred hosting tool.
 ```
 
 Stale output pruning can also be run explicitly. It defaults to dry-run unless `--apply` is passed:
@@ -377,11 +381,11 @@ path_strategy = "canonical-with-redirects"
 
 ### Interrupted builds
 
-Builds acquire a project-local lock in `.slide-flow/build.lock`. Keep `.slide-flow/` out of version control. Generated Markdown inputs are shared by all commands that use them and removed when the last command releases them. Ctrl+C/SIGTERM cancel active build jobs on Unix; a subsequent build recovers reserved `.slide-flow-build-<UUID>.md` files left by a forced termination. On Windows Ctrl+C cancels direct child processes; descendant-process cleanup is currently Unix-only. Temporary Markdown stays beside its existing reference base to preserve relative links. Outputs are still written in place in this release; rerun a failed or interrupted build before deploying. Use Rust 1.89 or newer (in addition to any dependency requirements).
+Builds acquire a project-local lock in `.slide-flow/build.lock`. Keep `.slide-flow/` out of version control. Generated Markdown inputs are shared by all commands that use them and removed when the last command releases them. Ctrl+C/SIGTERM cancel active build jobs on Unix; a subsequent build recovers reserved `.slide-flow-build-<UUID>.md` files left by a forced termination. On Windows Ctrl+C cancels direct child processes; descendant-process cleanup is currently Unix-only. Temporary Markdown stays beside its existing reference base to preserve relative links. Normal builds stage outputs and recover interrupted publication transactions. Deploy only after a successful build. Use Rust 1.89 or newer (in addition to any dependency requirements).
 
 ### Publication preflight
 
-Build, project refresh and output pruning reject malformed managed slide or archive configurations, conflicting generated paths and unsafe output locations. The output directory must be a dedicated project-relative directory. Nested aliases are allowed; the current pruner retains their top-level directories. An explicit archived build target selects its slide root and all versions, to prevent legacy latest aliases from being overwritten by an archive. Draft roots and draft archives are skipped by the build. A draft transition does not yet remove every stale nested file; transactional output reconciliation is planned separately. Mixed Marp/Ipe versions and changed canonical stems within a canonical slide's archive are rejected until their publication semantics are supported.
+Build, project refresh and output pruning reject malformed managed slide or archive configurations, conflicting generated paths and unsafe output locations. The output directory must be a dedicated project-relative directory. Nested aliases are allowed; the current pruner retains their top-level directories. An explicit archived build target selects its slide root and all versions, to prevent legacy latest aliases from being overwritten by an archive. Draft roots and draft archives are skipped by the build. Normal builds reconcile stale nested output files and remove draft artifacts. Mixed Marp/Ipe versions and changed canonical stems within a canonical slide's archive are rejected until their publication semantics are supported.
 
 ### Staged publication
 
@@ -389,8 +393,23 @@ A full rebuild constructs a complete generated snapshot in a sibling staging dir
 
 ### Incremental builds
 
-`build --all` now checks all managed slides and rebuilds only dirty slide roots (including their archives). Use `build --all --force` for a fresh full rebuild. The first build after upgrading creates `.slide-flow/build-state.toml`; do not commit it. Missing or changed output files invalidate reuse. Unchanged full builds do not replace the output directory or start rendering jobs (tool version probes may still run). Source content, project configuration, themes, tool identities, platform and selected environment values contribute to BLAKE3 fingerprints. Common Markdown, HTML, SVG and CSS file references to project-local files outside the slide directory are fingerprinted individually, rather than hashing all of src. Common input changes and rebuild reasons are logged. Unrecognized reference syntax, absolute paths and remote resources are not tracked exhaustively. Changes in remote resources, arbitrary dependencies outside those trees, browser internals and font file contents may require `--force`. Image cache entries now use content and optimizer identity; old cached files can be removed with the existing image cache command. Shared optimized assets are reconciled after incremental builds when all active slide inventories are available. State is saved after successful publication.
+`build` checks all managed slides and rebuilds only dirty slide roots (including their archives). `--all` remains an explicit equivalent. Use `build --force` for a fresh full rebuild. The first build after upgrading creates `.slide-flow/build-state.toml`; do not commit it. Missing or changed output files invalidate reuse. Unchanged full builds do not replace the output directory or start rendering jobs (tool version probes may still run). Source content, project configuration, themes, tool identities, platform and selected environment values contribute to BLAKE3 fingerprints. Common Markdown, HTML, SVG and CSS file references to project-local files outside the slide directory are fingerprinted individually, rather than hashing all of src. Common input changes and rebuild reasons are logged. Unrecognized reference syntax, absolute paths and remote resources are not tracked exhaustively. Changes in remote resources, arbitrary dependencies outside those trees, browser internals and font file contents may require `--force`. Image cache entries now use content and optimizer identity; old cached files can be removed with the existing image cache command. Shared optimized assets are reconciled after incremental builds when all active slide inventories are available. State is saved after successful publication.
 
 ### Shared rendering and image assets
 
 For each Marp version, PDF and OGP artifacts with identical content are rendered once and copied to their other publication paths. HTML is still rendered per path because relative links can differ. Raster optimization cache keys no longer depend on the source path. Public optimized assets use the BLAKE3 digest of the optimized bytes as their filename. A complete per-slide asset inventory permits incremental pruning of unused files in the reserved `images/optimized/` directory. Do not place manually maintained files in this directory or link to its internal hash filenames manually. After upgrading, run `build --all` once to regenerate the snapshot. Archive versions still share the root slide's incremental invalidation unit.
+
+## Maintenance and upgrading to 0.6
+
+`build` and `prepare` now select all managed slides when no target is given. Explicit directory targets and `--all` remain supported. `--changed` still selects uncommitted Git working-tree changes only; prefer the default content-based build, which also detects committed edits, configuration changes and missing outputs. `build --dry-run` reports rebuild decisions without writing project files or rendering slides (version probes still run). It is a read-only preview, not a lock-protected build; do not run it concurrently with a publisher. `prepare --dry-run` previews source preparation steps rather than predicting their exact changes. With `--no-toc --no-bib` it can also show the build decisions.
+
+```bash
+slide-flow check        # validate configuration, publication paths and required inputs
+slide-flow doctor       # report configured tools and validate the project
+slide-flow clean        # recover interrupted publication and remove reserved temporary files
+slide-flow clean --cache # also clear image cache and build state
+slide-flow clean --outputs # explicitly delete local generated output
+slide-flow clean --all    # cache and outputs
+```
+
+`clean` preserves the output tree unless `--outputs` or `--all` is specified. Cache deletion is restricted to the dedicated `.slide-flow/cache/` subtree. The build lock is retained. Keep `.slide-flow/` and the generated output directory out of version control. The first build after upgrading regenerates local state; no changes to existing public slide URLs are required. `secret` paths are unlisted URLs, not access control. `check` and `doctor` are not guarantees that every external image or browser dependency can render successfully.
