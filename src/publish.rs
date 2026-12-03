@@ -1,0 +1,324 @@
+//! Project-wide publication preflight and expected output inventory.
+
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Component, Path, PathBuf},
+};
+
+use anyhow::{bail, Context};
+
+use crate::{config::PathStrategy, path::PublishPlan, project::Project, slide::Slide};
+
+#[derive(Debug)]
+struct Claim {
+    owner: PathBuf,
+    directory: bool,
+}
+
+/// Expected generated files and exclusively owned asset directories.
+#[derive(Debug, Default)]
+pub struct Publication {
+    claims: BTreeMap<PathBuf, Claim>,
+}
+
+impl Publication {
+    pub fn plan(project: &Project) -> anyhow::Result<Self> {
+        let output = validate_output_dir(project)?;
+        let mut plan = Self::default();
+        plan.claim("index.html", Path::new("project index"), false)?;
+        plan.claim("images", Path::new("shared images"), true)?;
+
+        for root in &project.slides {
+            let archives = project.get_archived_slides(root)?;
+            if root.conf.version == 0 {
+                bail!("invalid version 0: {}", root.dir.display());
+            }
+            if root.conf.draft.unwrap_or(false) {
+                continue;
+            }
+            let root_plan = PublishPlan::for_slide(project, root);
+            plan.version(project, root, true, true)?;
+            let canonical = root_plan.strategy == PathStrategy::CanonicalWithRedirects;
+            for archive in &archives {
+                if archive.conf.draft.unwrap_or(false) {
+                    continue;
+                }
+                if root.conf.type_.is_marp() != archive.conf.type_.is_marp() {
+                    bail!("mixed slide types in archive: {}", archive.dir.display());
+                }
+                let mut archive = archive.clone();
+                if canonical && root.conf.type_.is_marp() {
+                    archive.conf.path_strategy = Some(root_plan.strategy);
+                }
+                let archive_plan = PublishPlan::for_slide(project, &archive);
+                if canonical
+                    && (archive_plan.canonical_stem != root_plan.canonical_stem
+                        || archive_plan.strategy != root_plan.strategy)
+                {
+                    bail!(
+                        "archived canonical path differs from current slide: {}",
+                        archive.dir.display()
+                    );
+                }
+                plan.version(project, &archive, false, canonical)?;
+            }
+            if canonical {
+                let versions = archives
+                    .iter()
+                    .chain(std::iter::once(root))
+                    .filter(|slide| !slide.conf.draft.unwrap_or(false));
+                for stem in
+                    std::iter::once(&root_plan.canonical_stem).chain(root_plan.alias_stems.iter())
+                {
+                    plan.claim(format!("{stem}/pdf/index.html"), &root.dir, false)?;
+                    if root.conf.type_.is_ipe() || stem != &root_plan.canonical_stem {
+                        plan.claim(format!("{stem}/index.html"), &root.dir, false)?;
+                    }
+                    for version in versions.clone() {
+                        let number = version.conf.version;
+                        plan.claim(format!("{stem}/pdf/v{number}/index.html"), &root.dir, false)?;
+                        if root.conf.type_.is_ipe() || stem != &root_plan.canonical_stem {
+                            plan.claim(format!("{stem}/v{number}/index.html"), &root.dir, false)?;
+                        }
+                    }
+                }
+            }
+        }
+
+        for (path, claim) in &plan.claims {
+            for ancestor in path.ancestors().skip(1) {
+                if let Some(parent) = plan.claims.get(ancestor) {
+                    bail!(
+                        "publication path collision: {} ({}) is inside {} ({})",
+                        path.display(),
+                        claim.owner.display(),
+                        ancestor.display(),
+                        parent.owner.display()
+                    );
+                }
+            }
+            validate_existing_path(&output, path, claim.directory)?;
+        }
+        Ok(plan)
+    }
+
+    fn version(
+        &mut self,
+        project: &Project,
+        slide: &Slide,
+        latest: bool,
+        html: bool,
+    ) -> anyhow::Result<()> {
+        let plan = PublishPlan::for_slide(project, slide);
+        for stem in std::iter::once(&plan.canonical_stem).chain(plan.alias_stems.iter()) {
+            validate_relative(Path::new(stem))
+                .with_context(|| format!("invalid publication stem {stem:?}"))?;
+        }
+        for stem in plan.versioned_pdf_stems {
+            self.claim(PathBuf::from(stem).with_extension("pdf"), &slide.dir, false)?;
+        }
+        if latest {
+            for alias in plan.latest_pdf_aliases {
+                self.claim(alias, &slide.dir, false)?;
+            }
+        }
+        if html && slide.conf.type_.is_marp() {
+            for path in plan.html_paths {
+                self.claim(format!("{path}/index.html"), &slide.dir, false)?;
+                self.claim(format!("{path}/images"), &slide.dir, true)?;
+            }
+            for path in plan.ogp_image_paths {
+                self.claim(path, &slide.dir, false)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn claim(
+        &mut self,
+        path: impl AsRef<Path>,
+        owner: &Path,
+        directory: bool,
+    ) -> anyhow::Result<()> {
+        let path = path.as_ref().to_path_buf();
+        validate_relative(&path)?;
+        if let Some(previous) = self.claims.get(&path) {
+            bail!(
+                "publication path collision: {} ({} and {})",
+                path.display(),
+                previous.owner.display(),
+                owner.display()
+            );
+        }
+        self.claims.insert(
+            path,
+            Claim {
+                owner: owner.to_path_buf(),
+                directory,
+            },
+        );
+        Ok(())
+    }
+
+    pub fn retained_roots(&self) -> impl Iterator<Item = &std::ffi::OsStr> {
+        self.claims.keys().filter_map(|path| path.iter().next())
+    }
+}
+
+fn validate_relative(path: &Path) -> anyhow::Result<()> {
+    let value = path.to_str().context("publication path must be UTF-8")?;
+    if value.is_empty()
+        || value
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == "..")
+        || value
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\\' | ':' | '?' | '#' | '%'))
+        || path
+            .components()
+            .any(|part| !matches!(part, Component::Normal(_)))
+    {
+        bail!("unsafe publication path: {value:?}");
+    }
+    Ok(())
+}
+
+fn validate_output_dir(project: &Project) -> anyhow::Result<PathBuf> {
+    let path = Path::new(&project.conf.output_dir);
+    let parts: Vec<_> = path
+        .components()
+        .filter(|part| *part != Component::CurDir)
+        .collect();
+    if parts.is_empty()
+        || parts
+            .iter()
+            .any(|part| !matches!(part, Component::Normal(_)))
+    {
+        bail!("output_dir must be a dedicated relative directory within the project");
+    }
+    let first = parts[0].as_os_str();
+    if [
+        "src",
+        ".git",
+        ".slide-flow",
+        ".marp",
+        "config.toml",
+        "README.md",
+    ]
+    .iter()
+    .any(|reserved| first == std::ffi::OsStr::new(reserved))
+    {
+        bail!("output_dir overlaps project data: {}", path.display());
+    }
+    let mut current = project.root_dir.clone();
+    for part in parts {
+        current.push(part.as_os_str());
+        match fs::symlink_metadata(&current) {
+            Ok(meta) if !meta.is_dir() => bail!(
+                "output directory is not a real directory: {}",
+                current.display()
+            ),
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(current)
+}
+
+fn validate_existing_path(root: &Path, relative: &Path, directory: bool) -> anyhow::Result<()> {
+    let mut current = root.to_path_buf();
+    let count = relative.components().count();
+    for (index, part) in relative.components().enumerate() {
+        current.push(part.as_os_str());
+        let needs_directory = index + 1 < count || directory;
+        match fs::symlink_metadata(&current) {
+            Ok(meta)
+                if (needs_directory && !meta.is_dir()) || (!needs_directory && !meta.is_file()) =>
+            {
+                bail!(
+                    "unexpected file type at publication path: {}",
+                    current.display()
+                );
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        config::SlideType,
+        subcommand::{add::add, init::init},
+    };
+
+    fn project_with_two(root: &Path) -> Project {
+        init(root).unwrap();
+        let project = Project::get(root.to_path_buf()).unwrap();
+        add(&project, "first".to_string(), false, false, SlideType::Marp).unwrap();
+        add(
+            &project,
+            "second".to_string(),
+            false,
+            false,
+            SlideType::Marp,
+        )
+        .unwrap();
+        Project::get(root.to_path_buf()).unwrap()
+    }
+
+    #[test]
+    fn rejects_alias_collision_and_traversal() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut project = project_with_two(tmp.path());
+        project.slides[0].conf.custom_path = Some(vec!["second".into()]);
+        assert!(Publication::plan(&project).is_err());
+        project.slides[0].conf.custom_path = Some(vec!["../outside".into()]);
+        assert!(Publication::plan(&project).is_err());
+    }
+
+    #[test]
+    fn canonical_version_collision_is_detected() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut project = project_with_two(tmp.path());
+        project.conf.build.path_strategy = PathStrategy::CanonicalWithRedirects;
+        project.slides[1].conf.custom_path = Some(vec!["first/v1".into()]);
+        assert!(Publication::plan(&project).is_err());
+    }
+
+    #[test]
+    fn nested_alias_retains_top_level_and_draft_is_excluded() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut project = project_with_two(tmp.path());
+        project.slides[0].conf.custom_path = Some(vec!["talks/first".into()]);
+        project.slides[1].conf.draft = Some(true);
+        let plan = Publication::plan(&project).unwrap();
+        assert!(plan.retained_roots().any(|root| root == "talks"));
+        assert!(!plan.retained_roots().any(|root| root == "second"));
+    }
+
+    #[test]
+    fn rejects_output_overlapping_source() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut project = project_with_two(tmp.path());
+        project.conf.output_dir = "src/generated".into();
+        assert!(Publication::plan(&project).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_symlinked_output_paths() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project = project_with_two(tmp.path());
+        let outside = tempfile::tempdir().unwrap();
+        fs::create_dir(tmp.path().join("output")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), tmp.path().join("output/first")).unwrap();
+        assert!(Publication::plan(&project).is_err());
+    }
+}

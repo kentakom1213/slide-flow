@@ -14,6 +14,14 @@ pub fn bump(project: &Project, dir: PathBuf) -> anyhow::Result<()> {
 
     let slide = project.get_slide(&dir)?;
     let current_version = slide.conf.version;
+    let next_version = current_version
+        .checked_add(1)
+        .context("version overflow while bumping")?;
+    let source_pdf = slide.dir.join("slide.pdf");
+    let archive_pdf = slide.conf.type_.is_ipe() && source_pdf.is_file();
+    if slide.conf.type_.is_ipe() && !archive_pdf && !slide.conf.draft.unwrap_or(false) {
+        bail!("Required PDF does not exist: {}", source_pdf.display());
+    }
     let archive_dir = slide.dir.join(format!("v{current_version}"));
 
     if archive_dir.exists() {
@@ -33,6 +41,9 @@ pub fn bump(project: &Project, dir: PathBuf) -> anyhow::Result<()> {
 
     copy_required_file(&slide_file, &archive_dir.join(slide_file_name))?;
     copy_required_file(&conf_file, &archive_dir.join("slide.toml"))?;
+    if archive_pdf {
+        copy_required_file(&source_pdf, &archive_dir.join("slide.pdf"))?;
+    }
 
     if images_dir.exists() {
         copy_dir_all(&images_dir, &archive_dir.join("images"))?;
@@ -40,6 +51,9 @@ pub fn bump(project: &Project, dir: PathBuf) -> anyhow::Result<()> {
 
     fs::remove_file(&slide_file)?;
     fs::remove_file(&conf_file)?;
+    if archive_pdf {
+        fs::remove_file(&source_pdf)?;
+    }
     if images_dir.exists() {
         fs::remove_dir_all(&images_dir)?;
     }
@@ -52,9 +66,7 @@ pub fn bump(project: &Project, dir: PathBuf) -> anyhow::Result<()> {
     }
 
     let mut new_conf = slide.conf.clone();
-    new_conf.version = current_version
-        .checked_add(1)
-        .context("version overflow while bumping")?;
+    new_conf.version = next_version;
     let conf_str = toml::to_string(&new_conf)?;
     fs::write(slide.dir.join("slide.toml"), conf_str)?;
 
@@ -142,6 +154,25 @@ mod tests {
                 .unwrap();
         assert_eq!(conf.version, 2);
         assert!(root.join("src/intro/images/.gitignore").exists());
+    }
+
+    #[test]
+    fn test_bump_archives_ipe_pdf() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        init(root).unwrap();
+        let project = Project::get(root.to_path_buf()).unwrap();
+        add(&project, "figure".to_string(), false, false, SlideType::Ipe).unwrap();
+        let dir = root.join("src/figure");
+        std::fs::write(dir.join("slide.ipe"), "<ipe/>").unwrap();
+        std::fs::write(dir.join("slide.pdf"), "pdf data").unwrap();
+        let project = Project::get(root.to_path_buf()).unwrap();
+        bump(&project, PathBuf::from("src/figure")).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join("v1/slide.pdf")).unwrap(),
+            "pdf data"
+        );
+        assert!(!dir.join("slide.pdf").exists());
     }
 
     #[test]
