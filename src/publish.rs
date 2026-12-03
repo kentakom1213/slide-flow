@@ -323,6 +323,16 @@ pub fn validate_cache_location(project: &Project, output: &Path) -> anyhow::Resu
     if cache.starts_with(output) || output.starts_with(&cache) {
         bail!("image cache overlaps published output: {}", cache.display());
     }
+    for reserved in ["src", ".git", ".marp", "config.toml", "README.md"] {
+        let path = project.root_dir.join(reserved);
+        if cache.starts_with(&path) || path.starts_with(&cache) {
+            bail!("image cache overlaps project data: {}", cache.display());
+        }
+    }
+    let state = project.root_dir.join(".slide-flow");
+    if cache.starts_with(&state) && !cache.starts_with(state.join("cache")) {
+        bail!("image cache overlaps local build state: {}", cache.display());
+    }
     Ok(())
 }
 

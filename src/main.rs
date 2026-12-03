@@ -181,6 +181,10 @@ fn runner() -> anyhow::Result<()> {
                 slide_flow::publish::validate_cache_location(&project, &output)?;
                 let _session = BuildSession::new(&project)?;
                 OutputTransaction::recover(&project)?;
+                let configured = project.root_dir.join(&project.conf.images.cache_dir);
+                if !configured.starts_with(project.root_dir.join(".slide-flow/cache")) {
+                    anyhow::bail!("refusing to remove cache outside .slide-flow/cache: {}", configured.display());
+                }
                 let cache_dir = clean_image_cache(&project)?;
                 println!("Removed image cache: {}", cache_dir.to_string_lossy());
                 Ok(())
