@@ -15,7 +15,7 @@ use slide_flow::{
         add::add,
         bib::update_bibliography,
         build::{
-            build, build_html_commands_with_options, build_ogp_image_commands_with_options,
+            build_html_commands_with_options, build_ogp_image_commands_with_options,
             build_pdf_commands_with_options, build_pdf_latest_alias_commands_with_options,
             copy_images_html_with_options, copy_ipe_pdf, write_alias_redirects,
             write_ipe_redirects,
@@ -27,6 +27,7 @@ use slide_flow::{
         pre_commit::{prune_stale_outputs, refresh_project_files},
         slide::show,
         version::bump,
+        workspace::BuildSession,
     },
 };
 use std::{
@@ -384,6 +385,10 @@ fn build_slides(
     concurrent: usize,
     optimize_images: bool,
 ) -> anyhow::Result<()> {
+    if concurrent == 0 {
+        anyhow::bail!("build concurrency must be at least 1");
+    }
+    let mut session = BuildSession::new(project)?;
     let optimize_options = OptimizeOptions {
         dry_run: false,
         force: false,
@@ -565,7 +570,7 @@ fn build_slides(
         }
     }
 
-    build(cmds.into_iter(), concurrent)?;
+    session.run(cmds.into_iter(), concurrent)?;
     if preparation_failed {
         anyhow::bail!("one or more build preparation steps failed");
     }

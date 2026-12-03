@@ -7,7 +7,9 @@ use std::{
 };
 
 use colored::Colorize;
-use tokio::{process::Command, runtime::Runtime, sync::Semaphore};
+use tokio::{process::Command, sync::Semaphore, task::JoinSet};
+
+use super::workspace::{BuildSession, Interrupt, TempInput};
 
 use crate::{
     config::{ImagesConf, PathStrategy, SlideConf},
@@ -30,8 +32,8 @@ pub enum BuildCommand {
         command: Command,
         /// slide configuration
         conf: SlideConf,
-        /// temporary marp input file to delete after build
-        temp_input: Option<PathBuf>,
+        /// shared temporary Marp input, kept alive until all consumers finish
+        temp_input: Option<Arc<TempInput>>,
     },
     /// build command for HTML
     HTML {
@@ -41,8 +43,8 @@ pub enum BuildCommand {
         command: Command,
         /// slide configuration
         conf: SlideConf,
-        /// temporary marp input file to delete after build
-        temp_input: Option<PathBuf>,
+        /// shared temporary Marp input, kept alive until all consumers finish
+        temp_input: Option<Arc<TempInput>>,
     },
     /// build command for OGP image
     OGPImage {
@@ -52,124 +54,141 @@ pub enum BuildCommand {
         command: Command,
         /// slide configuration
         conf: SlideConf,
-        /// temporary marp input file to delete after build
-        temp_input: Option<PathBuf>,
+        /// shared temporary Marp input, kept alive until all consumers finish
+        temp_input: Option<Arc<TempInput>>,
     },
 }
 
-/// run build commands
+/// Run build commands without a project lock (for library callers).
+/// CLI builds use BuildSession to lock the project before preparing inputs.
 pub fn build(
     commands: impl Iterator<Item = BuildCommand>,
     max_concurrent: usize,
 ) -> anyhow::Result<()> {
-    // initialize tokio runtime
-    let runtime = Runtime::new()?;
+    let runtime = tokio::runtime::Runtime::new()?;
+    let mut interrupt = {
+        let _enter = runtime.enter();
+        Interrupt::new()?
+    };
+    runtime.block_on(execute(commands, max_concurrent, &mut interrupt))
+}
 
-    // run build commands parallelly
-    runtime.block_on(async {
-        let semaphore = Arc::new(Semaphore::new(max_concurrent));
+impl BuildSession {
+    pub fn run(
+        &mut self,
+        commands: impl Iterator<Item = BuildCommand>,
+        max_concurrent: usize,
+    ) -> anyhow::Result<()> {
+        self.runtime
+            .block_on(execute(commands, max_concurrent, &mut self.interrupt))
+    }
+}
 
-        let handles: Vec<_> = commands
-            .into_iter()
-            .filter(|cmd| match cmd {
-                BuildCommand::HTML { conf, .. } => !conf.draft.unwrap_or(false),
-                BuildCommand::PDF { conf, .. } => !conf.draft.unwrap_or(false),
-                BuildCommand::OGPImage { conf, .. } => !conf.draft.unwrap_or(false),
-            })
-            .map(|cmd| {
-                let (dir, build_type, mut command, temp_input) = match cmd {
-                    BuildCommand::PDF {
-                        dir,
-                        command,
-                        temp_input,
-                        ..
-                    } => (dir, "PDF", command, temp_input),
-                    BuildCommand::HTML {
-                        dir,
-                        command,
-                        temp_input,
-                        ..
-                    } => (dir, "HTML", command, temp_input),
-                    BuildCommand::OGPImage {
-                        dir,
-                        command,
-                        temp_input,
-                        ..
-                    } => (dir, "OGP", command, temp_input),
-                };
+async fn execute(
+    commands: impl Iterator<Item = BuildCommand>,
+    max_concurrent: usize,
+    interrupt: &mut Interrupt,
+) -> anyhow::Result<()> {
+    if max_concurrent == 0 {
+        anyhow::bail!("build concurrency must be at least 1");
+    }
+    let semaphore = Arc::new(Semaphore::new(max_concurrent));
+    let mut tasks = JoinSet::new();
 
-                let semaphore = semaphore.clone();
+    for cmd in commands.filter(|cmd| match cmd {
+        BuildCommand::HTML { conf, .. }
+        | BuildCommand::PDF { conf, .. }
+        | BuildCommand::OGPImage { conf, .. } => !conf.draft.unwrap_or(false),
+    }) {
+        let (dir, build_type, command, temp_input) = match cmd {
+            BuildCommand::PDF { dir, command, temp_input, .. } => (dir, "PDF", command, temp_input),
+            BuildCommand::HTML { dir, command, temp_input, .. } => (dir, "HTML", command, temp_input),
+            BuildCommand::OGPImage { dir, command, temp_input, .. } => (dir, "OGP", command, temp_input),
+        };
+        let semaphore = semaphore.clone();
+        tasks.spawn(async move {
+            // Keep the input alive while queued and while the subprocess runs.
+            let _temp_input = temp_input;
+            let _permit = semaphore.acquire_owned().await.unwrap();
+            let command_debug = format!("{command:?}");
+            let error = match run_command(command).await {
+                Ok(output) if output.status.success() => {
+                    log::info!("build {}: {} ... {}", build_type, dir.display(), "done".green());
+                    return true;
+                }
+                Ok(output) => format!("{}\n{}", output.status, String::from_utf8_lossy(&output.stderr).trim_end()),
+                Err(e) => e.to_string(),
+            };
+            log::error!("build {}: {} ... {}", build_type, dir.display(), "failed".red());
+            log::error!("command: {}", command_debug);
+            log::error!("error: {}", error);
+            false
+        });
+    }
 
-                tokio::spawn(async move {
-                    let _permit = semaphore.acquire_owned().await.unwrap();
-
-                    let command_debug = format!("{command:?}");
-                    let output = command.output().await;
-
-                    if let Some(path) = temp_input {
-                        if let Err(e) = fs::remove_file(&path) {
-                            log::warn!(
-                                "failed to remove temp input {}: {}",
-                                path.to_string_lossy(),
-                                e
-                            );
-                        }
-                    }
-
-                    let error = match output {
-                        Ok(output) if output.status.success() => {
-                            log::info!(
-                                "build {}: {} ... {}",
-                                build_type,
-                                dir.to_string_lossy(),
-                                "done".green()
-                            );
-                            return true;
-                        }
-                        Ok(output) => {
-                            let stderr = String::from_utf8_lossy(&output.stderr);
-                            format!("{}\n{}", output.status, stderr.trim_end())
-                        }
-                        Err(e) => e.to_string(),
-                    };
-
-                    log::error!(
-                        "build {}: {} ... {}",
-                        build_type,
-                        dir.to_string_lossy(),
-                        "failed".red()
-                    );
-                    log::error!("command: {}", command_debug);
-                    log::error!("error: {}", error);
-                    false
-                })
-            })
-            .collect();
-
-        let mut failures = 0;
-        for handle in handles {
-            match handle.await {
-                Ok(true) => {}
-                Ok(false) => failures += 1,
-                Err(e) => {
-                    log::error!("build task failed: {}", e);
+    let mut failures = 0;
+    loop {
+        tokio::select! {
+            biased;
+            _ = interrupt.wait() => {
+                // Abort queued work and drop active subprocess guards before returning.
+                tasks.abort_all();
+                while tasks.join_next().await.is_some() {}
+                anyhow::bail!("build interrupted");
+            }
+            result = tasks.join_next() => match result {
+                Some(Ok(true)) => {}
+                Some(Ok(false)) => failures += 1,
+                Some(Err(e)) => {
+                    log::error!("build task failed: {e}");
                     failures += 1;
                 }
+                None => break,
             }
         }
+    }
+    if failures > 0 {
+        anyhow::bail!("{failures} build command(s) failed");
+    }
+    Ok(())
+}
 
-        if failures > 0 {
-            anyhow::bail!("{failures} build command(s) failed");
+/// Kill Marp on cancellation, including descendants in its process group on Unix.
+async fn run_command(mut command: Command) -> std::io::Result<std::process::Output> {
+    use std::process::Stdio;
+    command.kill_on_drop(true).stdout(Stdio::piped()).stderr(Stdio::piped());
+    #[cfg(unix)]
+    command.process_group(0);
+    let child = command.spawn()?;
+    #[cfg(unix)]
+    let mut group = ProcessGroup(child.id());
+    let result = child.wait_with_output().await;
+    #[cfg(unix)]
+    if result.as_ref().is_ok_and(|output| output.status.success()) {
+        group.0 = None;
+    }
+    result
+}
+
+#[cfg(unix)]
+struct ProcessGroup(Option<u32>);
+
+#[cfg(unix)]
+impl Drop for ProcessGroup {
+    fn drop(&mut self) {
+        if let Some(pid) = self.0 {
+            // SAFETY: process_group(0) creates a separate group with the child's PID.
+            // Signal the group on cancellation/failure, never the parent's group.
+            unsafe { libc::kill(-(pid as libc::pid_t), libc::SIGKILL); }
         }
-        Ok(())
-    })
+    }
 }
 
 #[cfg(test)]
 fn prepare_marp_input(
     project: &Project,
     slide: &Slide,
-) -> anyhow::Result<(PathBuf, Option<PathBuf>)> {
+) -> anyhow::Result<(PathBuf, Option<Arc<TempInput>>)> {
     prepare_marp_input_with_options(
         project,
         slide,
@@ -190,7 +209,7 @@ fn prepare_marp_input_with_options(
     optimize_images: bool,
     rewrite_mode: ImageRewriteMode,
     temp_dir: Option<&Path>,
-) -> anyhow::Result<(PathBuf, Option<PathBuf>)> {
+) -> anyhow::Result<(PathBuf, Option<Arc<TempInput>>)> {
     let original_path = slide.dir.join("slide.md");
     let suffix = project.conf.template.suffix.trim_end();
 
@@ -211,18 +230,8 @@ fn prepare_marp_input_with_options(
 
     let temp_dir = temp_dir.unwrap_or(&slide.dir);
     std::fs::create_dir_all(temp_dir)?;
-    let temp_path = temp_dir.join(format!(".slide-flow-build-{}.md", uuid::Uuid::new_v4()));
-    fs::write(&temp_path, contents)?;
-
-    Ok((temp_path.clone(), Some(temp_path)))
-}
-
-fn cleanup_temp_input(index: usize, len: usize, temp_input: &Option<PathBuf>) -> Option<PathBuf> {
-    if index + 1 == len {
-        temp_input.clone()
-    } else {
-        None
-    }
+    let temp_input = Arc::new(TempInput::create(temp_dir, contents.as_bytes())?);
+    Ok((temp_input.path().to_path_buf(), Some(temp_input)))
 }
 
 /// generate file stems for output files
@@ -309,16 +318,13 @@ pub fn build_pdf_commands_with_options<'a>(
         cmd
     };
 
-    let len = output_stems.len();
-
     Ok(output_stems
         .into_iter()
-        .enumerate()
-        .map(|(index, stem)| BuildCommand::PDF {
+        .map(|stem| BuildCommand::PDF {
             dir: slide.dir.clone(),
             command: make_command(stem),
             conf: slide.conf.clone(),
-            temp_input: cleanup_temp_input(index, len, &temp_input),
+            temp_input: temp_input.clone(),
         })
         .collect())
 }
@@ -385,16 +391,13 @@ pub fn build_pdf_latest_alias_commands_with_options<'a>(
         cmd
     };
 
-    let len = output_files.len();
-
     Ok(output_files
         .into_iter()
-        .enumerate()
-        .map(|(index, file_name)| BuildCommand::PDF {
+        .map(|file_name| BuildCommand::PDF {
             dir: slide.dir.clone(),
             command: make_command(file_name),
             conf: slide.conf.clone(),
-            temp_input: cleanup_temp_input(index, len, &temp_input),
+            temp_input: temp_input.clone(),
         })
         .collect())
 }
@@ -555,16 +558,13 @@ pub fn build_ogp_image_commands_with_options<'a>(
         cmd
     };
 
-    let len = output_paths.len();
-
     Ok(output_paths
         .into_iter()
-        .enumerate()
-        .map(|(index, path)| BuildCommand::OGPImage {
+        .map(|path| BuildCommand::OGPImage {
             dir: slide.dir.clone(),
             command: make_command(path),
             conf: slide.conf.clone(),
-            temp_input: cleanup_temp_input(index, len, &temp_input),
+            temp_input: temp_input.clone(),
         })
         .collect())
 }
@@ -1098,7 +1098,7 @@ mod test_build {
         let (input_path, temp_input) = prepare_marp_input(&project, &slide).unwrap();
 
         assert_eq!(input_path, slide_dir.join("slide.md"));
-        assert_eq!(temp_input, None);
+        assert!(temp_input.is_none());
     }
 
     #[test]
@@ -1145,7 +1145,9 @@ mod test_build {
         let temp_input = temp_input.unwrap();
         let contents = std::fs::read_to_string(&input_path).unwrap();
 
-        assert_eq!(input_path, temp_input);
+        assert_eq!(input_path, temp_input.path());
+        drop(temp_input);
+        assert!(!input_path.exists());
         assert!(contents.ends_with("<script src=\"/shared.js\"></script>\n"));
         assert!(contents.starts_with("# title\n"));
     }
@@ -1250,6 +1252,44 @@ mod test_build {
             conf: toml::from_str("name = \"test\"\nversion = 1").unwrap(),
             temp_input: None,
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn shared_input_survives_until_all_consumers_finish() {
+        use std::sync::Arc;
+        let dir = tempfile::tempdir().unwrap();
+        let input = Arc::new(super::TempInput::create(dir.path(), b"# slide").unwrap());
+        let path = input.path().to_path_buf();
+        let mut slow = tokio::process::Command::new("sh");
+        slow.args(["-c", "sleep 0.2; test -f \"$1\"", "sh"]).arg(&path);
+        let mut fast = tokio::process::Command::new("sh");
+        fast.args(["-c", "test -f \"$1\"", "sh"]).arg(&path);
+        let commands = [slow, fast].into_iter().map(|command| BuildCommand::PDF {
+            dir: dir.path().to_path_buf(),
+            command,
+            conf: toml::from_str("name = \"test\"\nversion = 1").unwrap(),
+            temp_input: Some(input.clone()),
+        }).collect::<Vec<_>>();
+        drop(input);
+        assert!(build(commands.into_iter(), 2).is_ok());
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn skipped_draft_releases_temporary_input() {
+        use std::sync::Arc;
+        let dir = tempfile::tempdir().unwrap();
+        let input = Arc::new(super::TempInput::create(dir.path(), b"# draft").unwrap());
+        let path = input.path().to_path_buf();
+        let command = BuildCommand::PDF {
+            dir: dir.path().to_path_buf(),
+            command: tokio::process::Command::new("not-a-real-executable"),
+            conf: toml::from_str("name = \"draft\"\nversion = 1\ndraft = true").unwrap(),
+            temp_input: Some(input),
+        };
+        assert!(build(std::iter::once(command), 1).is_ok());
+        assert!(!path.exists());
     }
 
     #[test]

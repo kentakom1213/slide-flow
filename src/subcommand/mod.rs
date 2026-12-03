@@ -8,3 +8,4 @@ pub mod migrate;
 pub mod pre_commit;
 pub mod slide;
 pub mod version;
+pub mod workspace;
