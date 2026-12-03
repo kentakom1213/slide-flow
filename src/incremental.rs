@@ -1,15 +1,16 @@
 //! Local build state, independent of Git and the deployment provider.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, OpenOptions},
     io::{self, Write},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     process::Command,
 };
 
 use anyhow::Context;
 use blake3::Hasher;
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -30,6 +31,8 @@ pub struct BuildState {
     schema: u32,
     pub snapshot: String,
     pub shared: String,
+    #[serde(default)]
+    pub common: BTreeMap<String, String>,
     pub slides: BTreeMap<String, Entry>,
 }
 
@@ -39,6 +42,7 @@ impl Default for BuildState {
             schema: SCHEMA,
             snapshot: String::new(),
             shared: String::new(),
+            common: BTreeMap::new(),
             slides: BTreeMap::new(),
         }
     }
@@ -92,102 +96,218 @@ pub fn slide_key(project: &Project, path: &Path) -> anyhow::Result<String> {
         .to_str().context("slide path must be UTF-8")?.to_string())
 }
 
-/// First implementation uses one unit per slide root, including its archives.
-/// Hash support directories and configured themes globally. For explicit
-/// parent-relative references, conservatively include all of src.
-pub fn inputs(project: &Project, optimize_images: bool) -> anyhow::Result<BTreeMap<PathBuf, String>> {
-    let mut common = Hasher::new();
-    field(&mut common, b"slide-flow-input-v1");
-    field(&mut common, env!("CARGO_PKG_VERSION").as_bytes());
-    field(&mut common, file_digest(&std::env::current_exe()?)?.as_bytes());
-    field(&mut common, toml::to_string(&project.conf)?.as_bytes());
-    field(&mut common, &[u8::from(optimize_images)]);
-    field(&mut common, std::env::consts::OS.as_bytes());
-    field(&mut common, std::env::consts::ARCH.as_bytes());
-    field(&mut common, project.root_dir.as_os_str().as_encoded_bytes());
+/// One unit per slide root, including its archives.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Inputs {
+    pub common: BTreeMap<String, String>,
+    pub slides: BTreeMap<PathBuf, String>,
+}
+
+fn record(common: &mut BTreeMap<String, String>, name: impl Into<String>, value: &[u8]) {
+    common.insert(name.into(), blake3::hash(value).to_hex().to_string());
+}
+
+pub fn inputs(project: &Project, optimize_images: bool) -> anyhow::Result<Inputs> {
+    let mut common = BTreeMap::new();
+    record(&mut common, "schema", b"slide-flow-input-v2");
+    record(&mut common, "slide-flow-version", env!("CARGO_PKG_VERSION").as_bytes());
+    record(&mut common, "slide-flow-binary", file_digest(&std::env::current_exe()?)?.as_bytes());
+    record(&mut common, "project-config", toml::to_string(&project.conf)?.as_bytes());
+    record(&mut common, "optimize-images", &[u8::from(optimize_images)]);
+    record(&mut common, "platform", format!("{}/{}", std::env::consts::OS, std::env::consts::ARCH).as_bytes());
+    record(&mut common, "project-root", project.root_dir.as_os_str().as_encoded_bytes());
+
     for key in ["PATH", "LANG", "LC_ALL", "FONTCONFIG_FILE", "FONTCONFIG_PATH",
         "CHROME_PATH", "PUPPETEER_EXECUTABLE_PATH", "MARP_BROWSER_PATH"] {
-        field(&mut common, key.as_bytes());
+        let name = format!("env:{key}");
         if let Some(value) = std::env::var_os(key) {
-            field(&mut common, value.as_encoded_bytes());
+            record(&mut common, name, value.as_encoded_bytes());
         } else {
-            field(&mut common, b"<unset>");
+            record(&mut common, name, b"<unset>");
         }
     }
 
     let has_marp = project.slides.iter().any(|slide| slide.conf.type_.is_marp() && !slide.conf.draft.unwrap_or(false));
     if has_marp {
-        field(&mut common, tool_identity(&project.root_dir, &project.conf.build.marp_binary)?.as_bytes());
+        record(&mut common, "marp", tool_identity(&project.root_dir, &project.conf.build.marp_binary)?.as_bytes());
         for name in ["chromium", "chromium-browser", "google-chrome", "firefox", "node"] {
-            field(&mut common, tool_identity(&project.root_dir, name)?.as_bytes());
+            record(&mut common, format!("tool:{name}"), tool_identity(&project.root_dir, name)?.as_bytes());
         }
-        // Font inventory changes invalidate render output. This is not a
-        // complete hash of the browser's font environment.
         if let Ok(output) = Command::new("fc-list").output() {
             if output.status.success() {
                 let mut fonts: Vec<_> = output.stdout.split(|b| *b == b'\n').collect();
                 fonts.sort_unstable();
+                let mut hash = Hasher::new();
                 for font in fonts {
-                    field(&mut common, font);
+                    field(&mut hash, font);
                 }
+                record(&mut common, "font-list", hash.finalize().as_bytes());
             }
         }
         if optimize_images && project.conf.images.enabled {
-            for tool in [&project.conf.images.png.tool, &project.conf.images.jpeg.tool, &project.conf.images.svg.tool] {
-                field(&mut common, tool_identity(&project.root_dir, tool)?.as_bytes());
+            for (name, tool) in [
+                ("png", &project.conf.images.png.tool),
+                ("jpeg", &project.conf.images.jpeg.tool),
+                ("svg", &project.conf.images.svg.tool),
+            ] {
+                record(&mut common, format!("optimizer:{name}"), tool_identity(&project.root_dir, tool)?.as_bytes());
             }
         }
     }
-    field(&mut common, tree_digest(&project.root_dir.join(&project.conf.build.theme_dir))?.as_bytes());
 
-    let src = project.root_dir.join("src");
-    let mut support = fs::read_dir(&src)?.collect::<Result<Vec<_>, _>>()?;
-    support.sort_by_key(|entry| entry.file_name());
-    for entry in support {
-        if !project.slides.iter().any(|slide| slide.dir == entry.path()) {
-            field(&mut common, entry.file_name().as_encoded_bytes());
-            field(&mut common, tree_digest(&entry.path())?.as_bytes());
-        }
+    let references = References::new()?;
+    let theme = project.root_dir.join(&project.conf.build.theme_dir);
+    record(&mut common, "theme", tree_digest(&theme)?.as_bytes());
+    if theme.is_dir() {
+        record(&mut common, "theme-dependencies",
+            references.external_digest(project, &theme)?.as_bytes());
     }
-    let common = common.finalize();
-    let mut all_sources = None;
-    let mut result = BTreeMap::new();
+    let mut shared = Hasher::new();
+    for (name, digest) in &common {
+        field(&mut shared, name.as_bytes());
+        field(&mut shared, digest.as_bytes());
+    }
+    let shared = shared.finalize();
+    let mut slides = BTreeMap::new();
     for slide in &project.slides {
         if slide.conf.draft.unwrap_or(false) {
             continue;
         }
         let mut hash = Hasher::new();
-        field(&mut hash, common.as_bytes());
+        field(&mut hash, shared.as_bytes());
         field(&mut hash, slide_key(project, &slide.dir)?.as_bytes());
         field(&mut hash, tree_digest(&slide.dir)?.as_bytes());
-        if uses_parent_refs(&slide.dir)? {
-            if all_sources.is_none() {
-                all_sources = Some(tree_digest(&src)?);
-            }
-            if let Some(digest) = &all_sources {
-                field(&mut hash, digest.as_bytes());
-            }
-        }
-        result.insert(slide.dir.clone(), hash.finalize().to_hex().to_string());
+        field(&mut hash, references.external_digest(project, &slide.dir)?.as_bytes());
+        slides.insert(slide.dir.clone(), hash.finalize().to_hex().to_string());
     }
-    Ok(result)
+    Ok(Inputs { common, slides })
 }
 
-fn uses_parent_refs(dir: &Path) -> anyhow::Result<bool> {
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        let kind = entry.file_type()?;
-        let path = entry.path();
-        if kind.is_dir() && uses_parent_refs(&path)? {
-            return Ok(true);
+/// Extract common local Markdown, HTML, SVG and CSS references. Do not
+/// interpret an arbitrary occurrence of "../" in prose or code as a
+/// dependency on the whole source tree.
+struct References {
+    patterns: Vec<Regex>,
+}
+
+impl References {
+    fn new() -> anyhow::Result<Self> {
+        Ok(Self {
+            patterns: [
+                r#"\]\(\s*(?:<([^>\n]+)>|([^\s)]+))"#,
+                r#"(?i)\b(?:src|href|poster)\s*=\s*(?:"([^"]+)"|'([^']+)')"#,
+                r#"(?i)\burl\(\s*(?:"([^"]+)"|'([^']+)'|([^)\s]+))"#,
+                r#"(?i)@import\s+(?:"([^"]+)"|'([^']+)')"#,
+            ].iter().map(|pattern| Regex::new(pattern)).collect::<Result<_, _>>()?,
+        })
+    }
+
+    fn external_digest(&self, project: &Project, root: &Path) -> anyhow::Result<String> {
+        let root = normalize(root);
+        let mut visited = BTreeSet::new();
+        let mut external = BTreeMap::new();
+        self.scan_tree(project, &root, &root, &mut visited, &mut external)?;
+        let mut hash = Hasher::new();
+        for (path, digest) in external {
+            let key = path.strip_prefix(&project.root_dir).unwrap_or(&path);
+            field(&mut hash, key.as_os_str().as_encoded_bytes());
+            field(&mut hash, digest.as_bytes());
         }
-        if kind.is_file() && path.extension().and_then(|ext| ext.to_str())
-            .is_some_and(|ext| matches!(ext, "md" | "css" | "html" | "svg"))
-        {
-            if fs::read(&path)?.windows(3).any(|bytes| bytes == b"../") {
-                return Ok(true);
+        Ok(hash.finalize().to_hex().to_string())
+    }
+
+    fn scan_tree(
+        &self,
+        project: &Project,
+        root: &Path,
+        dir: &Path,
+        visited: &mut BTreeSet<PathBuf>,
+        external: &mut BTreeMap<PathBuf, String>,
+    ) -> anyhow::Result<()> {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                self.scan_tree(project, root, &entry.path(), visited, external)?;
+            } else if kind.is_file() {
+                self.scan_file(project, root, &entry.path(), visited, external)?;
             }
         }
+        Ok(())
     }
-    Ok(false)
+
+    fn scan_file(
+        &self,
+        project: &Project,
+        root: &Path,
+        path: &Path,
+        visited: &mut BTreeSet<PathBuf>,
+        external: &mut BTreeMap<PathBuf, String>,
+    ) -> anyhow::Result<()> {
+        if !path.extension().and_then(|ext| ext.to_str())
+            .is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "md" | "css" | "html" | "svg"))
+            || !visited.insert(path.to_path_buf())
+        {
+            return Ok(());
+        }
+        let bytes = fs::read(path)?;
+        let contents = String::from_utf8_lossy(&bytes);
+        for pattern in &self.patterns {
+            for captures in pattern.captures_iter(&contents) {
+                let Some(raw) = captures.iter().skip(1).flatten().next() else {
+                    continue;
+                };
+                let raw = raw.as_str();
+                let value = raw.split(['#', '?']).next().unwrap_or_default();
+                if value.is_empty() || value.contains(':') || Path::new(value).is_absolute() {
+                    continue;
+                }
+                let target = normalize(&path.parent().context("reference has no parent")?.join(value));
+                // Generated outputs and caches cannot be inputs to this
+                // fingerprint. Arbitrary external dependencies remain the
+                // responsibility of the caller (--force).
+                if !target.starts_with(&project.root_dir)
+                    || target.starts_with(project.root_dir.join(&project.conf.output_dir))
+                    || target.starts_with(project.root_dir.join(".slide-flow"))
+                    || target.starts_with(project.root_dir.join(&project.conf.images.cache_dir))
+                    || target.starts_with(project.root_dir.join(".git"))
+                    || target.starts_with(root)
+                {
+                    continue;
+                }
+                if external.contains_key(&target) {
+                    continue;
+                }
+                // Directory hyperlinks are navigation, not render inputs.
+                // Record missing files too so creating them invalidates reuse.
+                match fs::symlink_metadata(&target) {
+                    Ok(meta) if meta.is_dir() => continue,
+                    Ok(meta) if meta.is_file() => {
+                        external.insert(target.clone(), tree_digest(&target)?);
+                        self.scan_file(project, root, &target, visited, external)?;
+                    }
+                    Ok(_) => anyhow::bail!("unsupported dependency: {}", target.display()),
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                        external.insert(target, "missing".to_string());
+                    }
+                    Err(e) => return Err(e.into()),
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn normalize(path: &Path) -> PathBuf {
+    let mut normalized = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                normalized.pop();
+            }
+            _ => normalized.push(component.as_os_str()),
+        }
+    }
+    normalized
 }

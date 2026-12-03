@@ -173,3 +173,44 @@ fn corrupt_output_and_missing_state_trigger_rebuild() {
     assert_success(build(root, "--all"));
     assert_eq!(count() - before, initial);
 }
+
+#[test]
+fn unrelated_support_and_parent_path_prose_do_not_invalidate_other_slides() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    setup(root);
+    renderer(root, "printf data > \"$out\"");
+    fs::write(root.join("src/first/slide.md"), "# first").unwrap();
+    fs::write(root.join("src/second/slide.md"), "# second\nThe syntax is ../example.").unwrap();
+    fs::create_dir(root.join("src/support")).unwrap();
+    fs::write(root.join("src/support/note.txt"), "old").unwrap();
+    assert_success(build(root, "--all"));
+    let log = root.join("render.log");
+    let count = || fs::read_to_string(&log).unwrap().lines().count();
+    let initial = count();
+    fs::write(root.join("src/support/note.txt"), "new").unwrap();
+    assert_success(build(root, "--all"));
+    assert_eq!(count(), initial);
+    fs::write(root.join("src/first/slide.md"), "# changed").unwrap();
+    assert_success(build(root, "--all"));
+    assert_eq!(count() - initial, initial / 2);
+}
+
+#[test]
+fn shared_relative_reference_invalidates_only_its_consumers() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    setup(root);
+    renderer(root, "printf data > \"$out\"");
+    fs::create_dir(root.join("src/support")).unwrap();
+    fs::write(root.join("src/support/image.svg"), "<svg/>").unwrap();
+    fs::write(root.join("src/first/slide.md"), "![shared](../support/image.svg)").unwrap();
+    fs::write(root.join("src/second/slide.md"), "# unrelated").unwrap();
+    assert_success(build(root, "--all"));
+    let log = root.join("render.log");
+    let count = || fs::read_to_string(&log).unwrap().lines().count();
+    let initial = count();
+    fs::write(root.join("src/support/image.svg"), "<svg><rect/></svg>").unwrap();
+    assert_success(build(root, "--all"));
+    assert_eq!(count() - initial, initial / 2);
+}

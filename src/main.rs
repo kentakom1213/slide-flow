@@ -443,6 +443,16 @@ fn build_slides(
     }
     let inputs = incremental::inputs(project, optimize_images)?;
     let previous = BuildState::load(project);
+    if !previous.common.is_empty() {
+        let changed: BTreeSet<_> = previous.common.keys().chain(inputs.common.keys())
+            .filter(|key| previous.common.get(*key) != inputs.common.get(*key))
+            .collect();
+        for key in changed {
+            log::info!("common input changed: {key}");
+        }
+    } else {
+        log::info!("no compatible common input fingerprints; initializing");
+    }
     let snapshot = tree_digest(&output)?;
     let shared = tree_digest(&output.join("images"))?;
     let shared_valid = previous.shared == shared;
@@ -452,7 +462,8 @@ fn build_slides(
 
     let mut dirty = BTreeSet::new();
     let mut next = BuildState::default();
-    for (root, input) in &inputs {
+    next.common = inputs.common.clone();
+    for (root, input) in &inputs.slides {
         let key = incremental::slide_key(project, root)?;
         let output_digest = publication.slide_output_digest(&output, root)?;
         let old = previous.slides.get(&key);
@@ -462,7 +473,20 @@ fn build_slides(
         let valid = shared_valid && outputs_valid
             && old.is_some_and(|entry| entry.input == *input);
         if selected && (force || !valid) {
-            log::info!("build: {}", display_project_path(project, root));
+            let reason = if force {
+                "forced"
+            } else if old.is_none() {
+                "no previous build state"
+            } else if !shared_valid {
+                "shared assets changed"
+            } else if !outputs_valid {
+                "output missing or changed"
+            } else if previous.common != inputs.common {
+                "common input changed"
+            } else {
+                "slide input or dependency changed"
+            };
+            log::info!("build: {} ({reason})", display_project_path(project, root));
             dirty.insert(root.clone());
         } else {
             if selected {
@@ -480,7 +504,7 @@ fn build_slides(
 
     let unchanged = dirty.is_empty() && previous.snapshot == snapshot
         && next.slides.len() == previous.slides.len()
-        && next.slides.len() == inputs.len();
+        && next.slides.len() == inputs.slides.len();
     if unchanged {
         session.check_interrupted()?;
         log::info!("no changes; keeping published snapshot");
@@ -489,7 +513,7 @@ fn build_slides(
 
     // Start fresh when every active slide is rebuilt, otherwise keep an
     // independent copy of the previous snapshot for unchanged outputs.
-    let fresh = full_build && dirty.len() == inputs.len();
+    let fresh = full_build && dirty.len() == inputs.slides.len();
     let transaction = OutputTransaction::begin(project, !fresh)?;
     let staged = transaction.staged_project(project)?;
     let stage_output = staged.root_dir.join(&staged.conf.output_dir);
@@ -505,7 +529,7 @@ fn build_slides(
     }
     for root in &dirty {
         let key = incremental::slide_key(project, root)?;
-        let input = inputs.get(root).expect("dirty root must have input").clone();
+        let input = inputs.slides.get(root).expect("dirty root must have input").clone();
         let output_digest = publication.slide_output_digest(&stage_output, root)?
             .ok_or_else(|| anyhow::anyhow!("missing outputs for {}", root.display()))?;
         next.slides.insert(key, Entry { input, output: output_digest });
