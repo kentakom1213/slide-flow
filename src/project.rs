@@ -56,17 +56,13 @@ impl Project {
             if !kind.is_dir() {
                 continue;
             }
-            // Support directories without a slide are allowed.
-            let mut managed = false;
-            for name in ["slide.toml", "slide.md", "slide.ipe"] {
-                match fs::symlink_metadata(path.join(name)) {
-                    Ok(_) => managed = true,
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(e) => return Err(e.into()),
-                }
-            }
-            if managed {
-                slides.push(Self::get_slide_inner(root_dir, &path)?);
+            // Only slide.toml marks a managed slide. Standalone Marp/Ipe
+            // experiments and other unmanaged directories are not published.
+            let conf_path = path.join("slide.toml");
+            match fs::symlink_metadata(&conf_path) {
+                Ok(_) => slides.push(Self::get_slide_inner(root_dir, &path)?),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e).with_context(|| format!("cannot inspect {}", conf_path.display())),
             }
         }
         slides.sort_by(|a, b| a.dir.cmp(&b.dir));
@@ -224,6 +220,19 @@ mod tests {
 
         let project = Project::get(root.to_path_buf()).unwrap();
         assert_eq!(project.slides.len(), 0);
+    }
+
+    #[test]
+    fn unmanaged_slide_sources_without_config_are_ignored() {
+        let tmp = tempfile::tempdir().unwrap();
+        init(tmp.path()).unwrap();
+        for (name, source) in [("ipe-test", "slide.ipe"), ("marp-test", "slide.md")] {
+            let dir = tmp.path().join("src").join(name);
+            std::fs::create_dir(&dir).unwrap();
+            std::fs::write(dir.join(source), "test source").unwrap();
+        }
+        let project = Project::get(tmp.path().to_path_buf()).unwrap();
+        assert!(project.slides.is_empty());
     }
 
     #[test]
