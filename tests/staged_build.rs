@@ -1,0 +1,97 @@
+#![cfg(unix)]
+
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::Path,
+    process::{Command, Output},
+};
+
+use slide_flow::{
+    config::SlideType,
+    project::Project,
+    subcommand::{add::add, init::init},
+};
+
+fn setup(root: &Path) {
+    init(root).unwrap();
+    let mut project = Project::get(root.to_path_buf()).unwrap();
+    add(&project, "first".to_string(), false, false, SlideType::Marp).unwrap();
+    add(&project, "second".to_string(), false, false, SlideType::Marp).unwrap();
+    project.conf.build.marp_binary = root.join("fake-marp").to_str().unwrap().to_string();
+    fs::write(root.join("config.toml"), toml::to_string(&project.conf).unwrap()).unwrap();
+}
+
+fn renderer(root: &Path, body: &str) {
+    let script = root.join("fake-marp");
+    let prefix = r#"#!/bin/sh
+set -eu
+while [ "$#" -gt 0 ]; do
+    if [ "$1" = "-o" ]; then
+        out="$2"
+        shift 2
+    else
+        shift
+    fi
+done
+mkdir -p "$(dirname "$out")"
+"#;
+    fs::write(&script, format!("{prefix}{body}\n")).unwrap();
+    fs::set_permissions(script, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn build(root: &Path, target: &str) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_slide-flow"))
+        .current_dir(root)
+        .args(["build", target, "--concurrent", "2", "--no-optimize-images"])
+        .output()
+        .unwrap()
+}
+
+fn assert_success(output: Output) {
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+#[test]
+fn render_failure_and_missing_output_preserve_snapshot() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    setup(root);
+    renderer(root, "printf old > \"$out\"");
+    assert_success(build(root, "--all"));
+    let first = root.join("output/first_v1.pdf");
+    let second = root.join("output/second_v1.pdf");
+    let index = root.join("output/index.html");
+    let old_index = fs::read(&index).unwrap();
+
+    renderer(root, "printf broken > \"$out\"; exit 7");
+    assert!(!build(root, "--all").status.success());
+    assert_eq!(fs::read(&first).unwrap(), b"old");
+    assert_eq!(fs::read(&second).unwrap(), b"old");
+    assert_eq!(fs::read(&index).unwrap(), old_index);
+
+    // A renderer returning success without producing files must not be able
+    // to pass validation using old copies of the selected slide's outputs.
+    renderer(root, "exit 0");
+    assert!(!build(root, "src/first").status.success());
+    assert_eq!(fs::read(&first).unwrap(), b"old");
+
+    renderer(root, "printf new > \"$out\"");
+    assert_success(build(root, "src/first"));
+    assert_eq!(fs::read(&first).unwrap(), b"new");
+    assert_eq!(fs::read(&second).unwrap(), b"old");
+}
+
+#[test]
+fn full_build_removes_stale_nested_outputs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    setup(root);
+    renderer(root, "printf data > \"$out\"");
+    assert_success(build(root, "--all"));
+    let stale = root.join("output/first/v99/index.html");
+    fs::create_dir_all(stale.parent().unwrap()).unwrap();
+    fs::write(&stale, "stale").unwrap();
+    assert_success(build(root, "--all"));
+    assert!(!stale.exists());
+}

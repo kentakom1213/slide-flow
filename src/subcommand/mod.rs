@@ -7,6 +7,6 @@ pub mod list;
 pub mod migrate;
 pub mod pre_commit;
 pub mod slide;
+pub mod transaction;
 pub mod version;
 pub mod workspace;
-pub mod transaction;

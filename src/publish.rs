@@ -250,7 +250,39 @@ fn validate_relative(path: &Path) -> anyhow::Result<()> {
 }
 
 pub fn validate_output_dir(project: &Project) -> anyhow::Result<PathBuf> {
+    // The transaction journal and lock must not be redirected into the output.
+    let state = project.root_dir.join(".slide-flow");
+    match fs::symlink_metadata(&state) {
+        Ok(meta) if !meta.is_dir() => bail!("project state must be a real directory: {}", state.display()),
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
     validate_output_location(&project.root_dir, &project.conf.output_dir)
+}
+
+/// The image cache remains outside the publication transaction. Do not allow
+/// optimization or legacy cache cleanup to write into the live output tree.
+pub fn validate_cache_location(project: &Project, output: &Path) -> anyhow::Result<()> {
+    let configured = Path::new(&project.conf.images.cache_dir);
+    let parts: Vec<_> = configured.components().filter(|part| *part != Component::CurDir).collect();
+    if parts.is_empty() || parts.iter().any(|part| !matches!(part, Component::Normal(_))) {
+        bail!("images.cache_dir must be a project-relative directory for staged builds");
+    }
+    let mut cache = project.root_dir.clone();
+    for part in parts {
+        cache.push(part.as_os_str());
+        match fs::symlink_metadata(&cache) {
+            Ok(meta) if !meta.is_dir() => bail!("image cache must be a real directory: {}", cache.display()),
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    if cache.starts_with(output) || output.starts_with(&cache) {
+        bail!("image cache overlaps published output: {}", cache.display());
+    }
+    Ok(())
 }
 
 pub(crate) fn validate_output_location(root: &Path, configured: &str) -> anyhow::Result<PathBuf> {

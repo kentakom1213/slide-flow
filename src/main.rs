@@ -333,10 +333,10 @@ fn update_bib(slides: &[SlideData]) -> anyhow::Result<()> {
 }
 
 fn prepare(project: &Project, slides: &[SlideData], options: PrepareOptions) -> anyhow::Result<()> {
+    if options.refresh || options.build {
+        Publication::plan(project)?;
+    }
     if options.dry_run {
-        if options.refresh || options.build {
-            Publication::plan(project)?;
-        }
         println!("Targets:");
         for slide in slides {
             println!("- {}", display_project_path(project, &slide.dir));
@@ -407,7 +407,8 @@ fn build_slides(
     if concurrent == 0 {
         anyhow::bail!("build concurrency must be at least 1");
     }
-    validate_output_dir(project)?;
+    let output = validate_output_dir(project)?;
+    slide_flow::publish::validate_cache_location(project, &output)?;
     let mut session = BuildSession::new(project)?;
     OutputTransaction::recover(project)?;
     let publication = Publication::plan(project)?;

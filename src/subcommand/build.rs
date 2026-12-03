@@ -621,15 +621,20 @@ pub fn copy_ipe_pdf(
     let plan = PublishPlan::for_slide(project, slide);
 
     for stem in plan.versioned_pdf_stems {
-        std::fs::copy(
-            &source_pdf_path,
-            output_dir.join(stem).with_extension("pdf"),
-        )?;
+        let destination = output_dir.join(stem).with_extension("pdf");
+        if let Some(parent) = destination.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::copy(&source_pdf_path, destination)?;
     }
 
     if include_latest_alias {
         for file_name in plan.latest_pdf_aliases {
-            std::fs::copy(&source_pdf_path, output_dir.join(file_name))?;
+            let destination = output_dir.join(file_name);
+            if let Some(parent) = destination.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::copy(&source_pdf_path, destination)?;
         }
     }
 
