@@ -37,6 +37,11 @@ fn renderer(root: &Path, body: &str) {
     let script = root.join("fake-marp");
     let prefix = r#"#!/bin/sh
 set -eu
+if [ "$1" = "--version" ]; then
+    echo fake-marp-1
+    exit 0
+fi
+printf 'render\n' >> render.log
 while [ "$#" -gt 0 ]; do
     if [ "$1" = "-o" ]; then
         out="$2"
@@ -109,4 +114,34 @@ fn full_build_removes_stale_nested_outputs() {
     fs::write(&stale, "stale").unwrap();
     assert_success(build(root, "--all"));
     assert!(!stale.exists());
+}
+
+#[test]
+fn incremental_build_skips_unchanged_and_rebuilds_only_changed_slide() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    setup(root);
+    renderer(root, "printf data > \"$out\"");
+    assert_success(build(root, "--all"));
+    let log = root.join("render.log");
+    let first_count = fs::read_to_string(&log).unwrap().lines().count();
+    assert!(first_count > 0);
+    assert_success(build(root, "--all"));
+    assert_eq!(fs::read_to_string(&log).unwrap().lines().count(), first_count);
+
+    fs::write(root.join("src/first/slide.md"), "# changed").unwrap();
+    assert_success(build(root, "--all"));
+    let second_count = fs::read_to_string(&log).unwrap().lines().count();
+    assert!(second_count > first_count && second_count - first_count < first_count);
+
+    fs::remove_file(root.join("output/first_v1.pdf")).unwrap();
+    assert_success(build(root, "--all"));
+    assert_eq!(fs::read_to_string(&log).unwrap().lines().count() - second_count, second_count - first_count);
+
+    let before = fs::read_to_string(&log).unwrap().lines().count();
+    assert_success(Command::new(env!("CARGO_BIN_EXE_slide-flow"))
+        .current_dir(root)
+        .args(["build", "--all", "--force", "--no-optimize-images"])
+        .output().unwrap());
+    assert_eq!(fs::read_to_string(&log).unwrap().lines().count() - before, first_count);
 }

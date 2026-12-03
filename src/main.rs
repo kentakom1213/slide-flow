@@ -9,6 +9,8 @@ use slide_flow::{
             Bib, Build, Images, Init, Migrate, Prepare, Project as ProjectCmd, Prune, Slide, Toc,
         },
     },
+    fingerprint::tree_digest,
+    incremental::{self, BuildState, Entry},
     project::Project,
     publish::{validate_output_dir, Publication},
     slide::Slide as SlideData,
@@ -81,6 +83,7 @@ fn runner() -> anyhow::Result<()> {
             targets,
             concurrent,
             no_optimize_images,
+            force,
         } => {
             let slides = resolve_required_targets(&project, &targets)?;
             build_slides(
@@ -89,6 +92,7 @@ fn runner() -> anyhow::Result<()> {
                 concurrent,
                 !no_optimize_images,
                 targets.all,
+                force,
             )
         }
         Prepare {
@@ -375,6 +379,7 @@ fn prepare(project: &Project, slides: &[SlideData], options: PrepareOptions) -> 
             options.concurrent,
             options.optimize_images,
             options.full_build,
+            false,
         )?;
     }
 
@@ -417,6 +422,7 @@ fn build_slides(
     concurrent: usize,
     optimize_images: bool,
     full_build: bool,
+    force: bool,
 ) -> anyhow::Result<()> {
     if concurrent == 0 {
         anyhow::bail!("build concurrency must be at least 1");
@@ -435,17 +441,82 @@ fn build_slides(
             .ok_or_else(|| anyhow::anyhow!("unmanaged build target: {}", slide.dir.display()))?;
         roots.insert(root.dir.clone());
     }
-    // All renderers keep their existing project-relative reference base.
-    // Only the output directory changes, to a sibling of the live directory.
-    let transaction = OutputTransaction::begin(project, !full_build)?;
+    let inputs = incremental::inputs(project, optimize_images)?;
+    let previous = BuildState::load(project);
+    let snapshot = tree_digest(&output)?;
+    let shared = tree_digest(&output.join("images"))?;
+    let shared_valid = previous.shared == shared;
+    if !full_build && !previous.shared.is_empty() && !shared_valid {
+        anyhow::bail!("shared output assets changed; run build --all");
+    }
+
+    let mut dirty = BTreeSet::new();
+    let mut next = BuildState::default();
+    for (root, input) in &inputs {
+        let key = incremental::slide_key(project, root)?;
+        let output_digest = publication.slide_output_digest(&output, root)?;
+        let old = previous.slides.get(&key);
+        let outputs_valid = old.zip(output_digest.as_ref())
+            .is_some_and(|(entry, digest)| entry.output == *digest);
+        let selected = roots.contains(root);
+        let valid = shared_valid && outputs_valid
+            && old.is_some_and(|entry| entry.input == *input);
+        if selected && (force || !valid) {
+            log::info!("build: {}", display_project_path(project, root));
+            dirty.insert(root.clone());
+        } else {
+            if selected {
+                log::info!("skip: {} (unchanged)", display_project_path(project, root));
+            }
+            // Keep the old fingerprint for an unselected slide; do not
+            // certify new input until that slide has actually been rendered.
+            if shared_valid && outputs_valid {
+                if let Some(entry) = old {
+                    next.slides.insert(key, entry.clone());
+                }
+            }
+        }
+    }
+
+    let unchanged = dirty.is_empty() && previous.snapshot == snapshot
+        && next.slides.len() == previous.slides.len()
+        && next.slides.len() == inputs.len();
+    if unchanged {
+        session.check_interrupted()?;
+        log::info!("no changes; keeping published snapshot");
+        return Ok(());
+    }
+
+    // Start fresh when every active slide is rebuilt, otherwise keep an
+    // independent copy of the previous snapshot for unchanged outputs.
+    let fresh = full_build && dirty.len() == inputs.len();
+    let transaction = OutputTransaction::begin(project, !fresh)?;
     let staged = transaction.staged_project(project)?;
-    let output = staged.root_dir.join(&staged.conf.output_dir);
-    publication.clear_selected_files(&output, &roots)?;
-    render_slides(&staged, &roots, &mut session, concurrent, optimize_images)?;
+    let stage_output = staged.root_dir.join(&staged.conf.output_dir);
+    publication.clear_selected_files(&stage_output, &dirty)?;
+    render_slides(&staged, &dirty, &mut session, concurrent, optimize_images)?;
     write_project_index(&staged)?;
-    publication.reconcile(&output)?;
+    publication.reconcile(&stage_output)?;
+
+    // Never bless results when source/configuration changed during a build.
+    let latest = Project::get(project.root_dir.clone())?;
+    if incremental::inputs(&latest, optimize_images)? != inputs {
+        anyhow::bail!("build inputs changed during rendering; retry the build");
+    }
+    for root in &dirty {
+        let key = incremental::slide_key(project, root)?;
+        let input = inputs.get(root).expect("dirty root must have input").clone();
+        let output_digest = publication.slide_output_digest(&stage_output, root)?
+            .ok_or_else(|| anyhow::anyhow!("missing outputs for {}", root.display()))?;
+        next.slides.insert(key, Entry { input, output: output_digest });
+    }
+    next.shared = tree_digest(&stage_output.join("images"))?;
+    next.snapshot = tree_digest(&stage_output)?;
     session.check_interrupted()?;
-    transaction.commit()
+    transaction.commit()?;
+    next.save(project)?;
+    log::info!("{} slide(s) rebuilt", dirty.len());
+    Ok(())
 }
 
 fn render_slides(

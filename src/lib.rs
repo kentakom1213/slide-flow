@@ -1,6 +1,8 @@
 pub mod config;
 pub mod contents;
+pub mod fingerprint;
 pub mod images;
+pub mod incremental;
 pub mod parser;
 pub mod path;
 pub mod project;

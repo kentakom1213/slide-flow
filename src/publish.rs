@@ -231,6 +231,26 @@ impl Publication {
         Ok(())
     }
 
+    /// Fingerprint all claimed outputs belonging to one slide root. Missing
+    /// required files invalidate the entry. Image directories may be absent
+    /// when optimized shared assets are used.
+    pub fn slide_output_digest(&self, output: &Path, root: &Path) -> anyhow::Result<Option<String>> {
+        use crate::fingerprint::{field, tree_digest};
+        let mut hash = blake3::Hasher::new();
+        for (path, claim) in &self.claims {
+            if !claim.owner.starts_with(root) {
+                continue;
+            }
+            let absolute = output.join(path);
+            if !claim.directory && !absolute.is_file() {
+                return Ok(None);
+            }
+            field(&mut hash, path.as_os_str().as_encoded_bytes());
+            field(&mut hash, tree_digest(&absolute)?.as_bytes());
+        }
+        Ok(Some(hash.finalize().to_hex().to_string()))
+    }
+
     pub fn retained_roots(&self) -> impl Iterator<Item = &std::ffi::OsStr> {
         self.claims.keys().filter_map(|path| path.iter().next())
     }

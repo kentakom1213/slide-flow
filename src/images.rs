@@ -1,7 +1,6 @@
 use std::{
-    collections::hash_map::DefaultHasher,
+    collections::BTreeMap,
     fs,
-    hash::{Hash, Hasher},
     path::{Path, PathBuf},
     process::Command,
 };
@@ -11,6 +10,7 @@ use regex::{Captures, Regex};
 
 use crate::{
     config::{ImageOptimizeMode, ImagesConf},
+    fingerprint::{field, file_digest, tool_identity},
     project::Project,
     slide::Slide,
 };
@@ -189,6 +189,7 @@ fn optimize_image_refs(
     }
 
     let mut images = Vec::new();
+    let mut tools = BTreeMap::new();
     for image_ref in refs {
         let extension = image_ref
             .path
@@ -196,9 +197,24 @@ fn optimize_image_refs(
             .and_then(|ext| ext.to_str())
             .unwrap_or_default()
             .to_ascii_lowercase();
+        let conf = &project.conf.images;
+        let tool = match extension.as_str() {
+            "png" if conf.png.enabled => Some(&conf.png.tool),
+            "jpg" | "jpeg" if conf.jpeg.enabled => Some(&conf.jpeg.tool),
+            "svg" if conf.svg.enabled => Some(&conf.svg.tool),
+            _ => None,
+        };
+        let identity = if let Some(tool) = tool {
+            if !tools.contains_key(tool) {
+                tools.insert(tool.clone(), tool_identity(&project.root_dir, tool)?);
+            }
+            tools.get(tool).map(String::as_str).unwrap_or("")
+        } else {
+            ""
+        };
         let cache_path = cache_dir.join(format!(
             "{}.{}",
-            cache_key(&image_ref.path, &project.conf.images, &extension)?,
+            cache_key(&image_ref.path, conf, &extension, identity)?,
             extension
         ));
 
@@ -206,8 +222,18 @@ fn optimize_image_refs(
         let mut optimized = false;
 
         if !cached && !options.dry_run {
-            optimized = optimize_one(&project.conf.images, &image_ref.path, &cache_path)
-                .with_context(|| image_ref.path.to_string_lossy().to_string())?;
+            // Never expose a partially written cache entry after a failed
+            // optimizer or interruption. Preserve the real image extension.
+            let temporary = cache_dir.join(format!(".tmp-{}.{}", uuid::Uuid::new_v4(), extension));
+            let result = (|| -> anyhow::Result<bool> {
+                let optimized = optimize_one(conf, &image_ref.path, &temporary)?;
+                fs::rename(&temporary, &cache_path)?;
+                Ok(optimized)
+            })();
+            if result.is_err() {
+                let _ = fs::remove_file(&temporary);
+            }
+            optimized = result.with_context(|| image_ref.path.display().to_string())?;
         }
 
         images.push(OptimizedImage {
@@ -227,21 +253,15 @@ fn optimize_image_refs(
     Ok(report)
 }
 
-fn cache_key(path: &Path, conf: &ImagesConf, extension: &str) -> anyhow::Result<String> {
-    let metadata = fs::metadata(path)?;
-    let modified = metadata.modified().ok();
-    let mut hasher = DefaultHasher::new();
-
-    path.canonicalize()?.hash(&mut hasher);
-    metadata.len().hash(&mut hasher);
-    modified.hash(&mut hasher);
-    extension.hash(&mut hasher);
-    conf.mode.hash(&mut hasher);
-    conf.strip_metadata.hash(&mut hasher);
-    conf.png.level.hash(&mut hasher);
-    conf.jpeg.quality.hash(&mut hasher);
-
-    Ok(format!("{:016x}", hasher.finish()))
+fn cache_key(path: &Path, conf: &ImagesConf, extension: &str, tool: &str) -> anyhow::Result<String> {
+    let mut hash = blake3::Hasher::new();
+    field(&mut hash, b"slide-flow-image-v2");
+    field(&mut hash, path.canonicalize()?.as_os_str().as_encoded_bytes());
+    field(&mut hash, file_digest(path)?.as_bytes());
+    field(&mut hash, extension.as_bytes());
+    field(&mut hash, toml::to_string(conf)?.as_bytes());
+    field(&mut hash, tool.as_bytes());
+    Ok(hash.finalize().to_hex().to_string())
 }
 
 fn optimize_one(conf: &ImagesConf, input: &Path, output: &Path) -> anyhow::Result<bool> {

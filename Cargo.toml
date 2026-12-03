@@ -1,6 +1,6 @@
 [package]
 name = "slide-flow"
-version = "0.5.14"
+version = "0.5.15"
 description = "A CLI tool for managing Marp markdown slide presentations."
 authors = ["Kenta Komoto"]
 license = "MIT"
@@ -15,6 +15,7 @@ readme = "README.md"
 [dependencies]
 anyhow = "1.0.91"
 askama = "0.12.1"
+blake3 = { version = "1.8.2", features = ["pure"] }
 clap = { version = "4.5.20", features = ["derive"] }
 colored = "2.1.0"
 either = "1.13.0"

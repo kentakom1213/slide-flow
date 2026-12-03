@@ -34,6 +34,9 @@ pub enum SubCommands {
         /// skip image optimization before building
         #[clap(long)]
         no_optimize_images: bool,
+        /// rebuild selected slides even when their fingerprints match
+        #[clap(long)]
+        force: bool,
     },
     /// Prepare slides for publishing
     Prepare {
