@@ -331,7 +331,10 @@ pub fn validate_cache_location(project: &Project, output: &Path) -> anyhow::Resu
     }
     let state = project.root_dir.join(".slide-flow");
     if cache.starts_with(&state) && !cache.starts_with(state.join("cache")) {
-        bail!("image cache overlaps local build state: {}", cache.display());
+        bail!(
+            "image cache overlaps local build state: {}",
+            cache.display()
+        );
     }
     Ok(())
 }

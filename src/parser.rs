@@ -361,14 +361,23 @@ mod tests {
     #[test]
     fn parses_build_without_target() {
         let cmd = Cmd::try_parse_from(["slide-flow", "build"]).unwrap();
-        assert!(matches!(cmd.subcommand, SubCommands::Build { targets, dry_run: false, force: false, .. }
-            if targets.directories.is_empty() && !targets.all && !targets.changed));
+        assert!(
+            matches!(cmd.subcommand, SubCommands::Build { targets, dry_run: false, force: false, .. }
+            if targets.directories.is_empty() && !targets.all && !targets.changed)
+        );
     }
 
     #[test]
     fn parses_build_dry_run_and_force() {
         let cmd = Cmd::try_parse_from(["slide-flow", "build", "--dry-run", "--force"]).unwrap();
-        assert!(matches!(cmd.subcommand, SubCommands::Build { dry_run: true, force: true, .. }));
+        assert!(matches!(
+            cmd.subcommand,
+            SubCommands::Build {
+                dry_run: true,
+                force: true,
+                ..
+            }
+        ));
     }
 
     #[test]

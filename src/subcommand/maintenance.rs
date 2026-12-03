@@ -31,20 +31,32 @@ pub fn check_project(project: &Project) -> anyhow::Result<()> {
                 slide.dir.join("slide.pdf")
             };
             if !fs::symlink_metadata(&source).is_ok_and(|meta| meta.is_file()) {
-                bail!("required source missing or not a regular file: {}", source.display());
+                bail!(
+                    "required source missing or not a regular file: {}",
+                    source.display()
+                );
             }
             versions += 1;
         }
     }
-    println!("Project valid: {} managed slide(s), {versions} publishable version(s)", project.slides.len());
+    println!(
+        "Project valid: {} managed slide(s), {versions} publishable version(s)",
+        project.slides.len()
+    );
     Ok(())
 }
 
 pub fn doctor(project: &Project) -> anyhow::Result<()> {
     println!("slide-flow {}", env!("CARGO_PKG_VERSION"));
-    println!("Platform: {}/{}", std::env::consts::OS, std::env::consts::ARCH);
-    let mut tools = vec![("Marp", project.conf.build.marp_binary.as_str()),
-        ("Git (optional)", "git")];
+    println!(
+        "Platform: {}/{}",
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
+    let mut tools = vec![
+        ("Marp", project.conf.build.marp_binary.as_str()),
+        ("Git (optional)", "git"),
+    ];
     if project.conf.images.enabled {
         if project.conf.images.png.enabled {
             tools.push(("PNG optimizer", project.conf.images.png.tool.as_str()));
@@ -57,16 +69,25 @@ pub fn doctor(project: &Project) -> anyhow::Result<()> {
         }
     }
     for (label, tool) in tools {
-        match Command::new(tool).current_dir(&project.root_dir).arg("--version").output() {
+        match Command::new(tool)
+            .current_dir(&project.root_dir)
+            .arg("--version")
+            .output()
+        {
             Ok(result) if result.status.success() => {
                 let version = String::from_utf8_lossy(&result.stdout);
-                println!("{label}: {tool} ({})", version.lines().next().unwrap_or("available"));
+                println!(
+                    "{label}: {tool} ({})",
+                    version.lines().next().unwrap_or("available")
+                );
             }
             Ok(result) => println!("{label}: {tool} (version probe failed: {})", result.status),
             Err(e) => println!("{label}: {tool} (unavailable: {e})"),
         }
     }
-    println!("Browser availability is verified by Marp when rendering; doctor is not a render test.");
+    println!(
+        "Browser availability is verified by Marp when rendering; doctor is not a render test."
+    );
     check_project(project)
 }
 
@@ -109,9 +130,10 @@ pub fn clean_project(project: &Project, cache: bool, outputs: bool) -> anyhow::R
         }
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if let Some(id) = name.strip_suffix(".tmp")
-            .and_then(|name| name.strip_prefix("build-state.").or_else(|| name.strip_prefix("publication.")))
-        {
+        if let Some(id) = name.strip_suffix(".tmp").and_then(|name| {
+            name.strip_prefix("build-state.")
+                .or_else(|| name.strip_prefix("publication."))
+        }) {
             if uuid::Uuid::parse_str(id).is_ok() {
                 remove_file_if_present(&entry.path())?;
             }

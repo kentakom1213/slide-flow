@@ -331,7 +331,10 @@ fn shared_assets_survive_until_last_slide_stops_referencing_them() {
 
 fn cli(root: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_slide-flow"))
-        .current_dir(root).args(args).output().unwrap()
+        .current_dir(root)
+        .args(args)
+        .output()
+        .unwrap()
 }
 
 #[test]
@@ -350,9 +353,18 @@ fn default_build_and_read_only_preview() {
     let preview = cli(root, &["build", "--dry-run", "--no-optimize-images"]);
     assert!(String::from_utf8_lossy(&preview.stdout).contains("2 slide(s) would rebuild"));
     assert_success(preview);
-    assert_eq!(slide_flow::fingerprint::tree_digest(&state).unwrap(), before_state);
-    assert_eq!(slide_flow::fingerprint::tree_digest(&output).unwrap(), before_output);
-    assert_eq!(slide_flow::fingerprint::tree_digest(&source).unwrap(), before_source);
+    assert_eq!(
+        slide_flow::fingerprint::tree_digest(&state).unwrap(),
+        before_state
+    );
+    assert_eq!(
+        slide_flow::fingerprint::tree_digest(&output).unwrap(),
+        before_output
+    );
+    assert_eq!(
+        slide_flow::fingerprint::tree_digest(&source).unwrap(),
+        before_source
+    );
     assert!(!root.join("render.log").exists());
 
     assert_success(cli(root, &["build", "--no-optimize-images"]));
@@ -367,7 +379,10 @@ fn default_build_and_read_only_preview() {
     assert_success(preview);
     assert_eq!(fs::read(&log).unwrap(), before);
 
-    let force = cli(root, &["build", "--force", "--dry-run", "--no-optimize-images"]);
+    let force = cli(
+        root,
+        &["build", "--force", "--dry-run", "--no-optimize-images"],
+    );
     assert!(String::from_utf8_lossy(&force.stdout).contains("2 slide(s) would rebuild"));
     assert_success(force);
     assert_eq!(fs::read(&log).unwrap(), before);
@@ -383,15 +398,23 @@ fn clean_preserves_snapshot_unless_outputs_explicitly_requested() {
     let state = root.join(".slide-flow");
     let output = root.join("output");
     let before = slide_flow::fingerprint::tree_digest(&output).unwrap();
-    let stale = root.join("src/first").join(format!(".slide-flow-build-{}.md", uuid::Uuid::new_v4()));
+    let stale = root
+        .join("src/first")
+        .join(format!(".slide-flow-build-{}.md", uuid::Uuid::new_v4()));
     fs::write(&stale, "stale").unwrap();
     assert_success(cli(root, &["clean"]));
     assert!(!stale.exists());
     assert!(state.join("build-state.toml").is_file());
-    assert_eq!(slide_flow::fingerprint::tree_digest(&output).unwrap(), before);
+    assert_eq!(
+        slide_flow::fingerprint::tree_digest(&output).unwrap(),
+        before
+    );
     assert_success(cli(root, &["clean", "--cache"]));
     assert!(!state.join("build-state.toml").exists());
-    assert_eq!(slide_flow::fingerprint::tree_digest(&output).unwrap(), before);
+    assert_eq!(
+        slide_flow::fingerprint::tree_digest(&output).unwrap(),
+        before
+    );
     assert_success(cli(root, &["clean", "--outputs"]));
     assert!(!output.exists());
     assert!(state.join("build.lock").exists());

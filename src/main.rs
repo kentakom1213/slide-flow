@@ -8,7 +8,8 @@ use slide_flow::{
         Cmd, ImagesCommands, MigrateCommands, OptionalTargetArgs, ProjectCommands, PruneCommands,
         RequiredTargetArgs, SlidesCommands,
         SubCommands::{
-            Bib, Build, Check, Clean, Doctor, Images, Init, Migrate, Prepare, Project as ProjectCmd, Prune, Slide, Toc,
+            Bib, Build, Check, Clean, Doctor, Images, Init, Migrate, Prepare,
+            Project as ProjectCmd, Prune, Slide, Toc,
         },
     },
     project::Project,
@@ -23,10 +24,10 @@ use slide_flow::{
             copy_images_and_collect_assets, copy_ipe_pdf, write_alias_redirects,
             write_ipe_redirects,
         },
-        maintenance::{check_project, clean_project, doctor},
         index::put_index,
         init::init,
         list::list,
+        maintenance::{check_project, clean_project, doctor},
         migrate::{apply, plan, status, ApplyOptions},
         pre_commit::{
             prune_stale_outputs, refresh_project_files, refresh_project_readme, write_project_index,
@@ -128,7 +129,11 @@ fn runner() -> anyhow::Result<()> {
         }
         Check => check_project(&project),
         Doctor => doctor(&project),
-        Clean { cache, outputs, all } => clean_project(&project, cache || all, outputs || all),
+        Clean {
+            cache,
+            outputs,
+            all,
+        } => clean_project(&project, cache || all, outputs || all),
         Toc { targets, quiet } => {
             let slides = resolve_required_targets(&project, &targets)?;
             update_toc(&slides, quiet)
@@ -183,7 +188,10 @@ fn runner() -> anyhow::Result<()> {
                 OutputTransaction::recover(&project)?;
                 let configured = project.root_dir.join(&project.conf.images.cache_dir);
                 if !configured.starts_with(project.root_dir.join(".slide-flow/cache")) {
-                    anyhow::bail!("refusing to remove cache outside .slide-flow/cache: {}", configured.display());
+                    anyhow::bail!(
+                        "refusing to remove cache outside .slide-flow/cache: {}",
+                        configured.display()
+                    );
                 }
                 let cache_dir = clean_image_cache(&project)?;
                 println!("Removed image cache: {}", cache_dir.to_string_lossy());
@@ -311,11 +319,20 @@ fn changed_slides(project: &Project) -> anyhow::Result<Vec<SlideData>> {
     let mut dirs = BTreeSet::new();
     let mut records = stdout.split_terminator('\0');
     while let Some(record) = records.next() {
-        let status = record.as_bytes().get(..2).ok_or_else(|| anyhow::anyhow!("invalid git status record"))?;
-        let path = record.get(3..).ok_or_else(|| anyhow::anyhow!("invalid git status path"))?;
+        let status = record
+            .as_bytes()
+            .get(..2)
+            .ok_or_else(|| anyhow::anyhow!("invalid git status record"))?;
+        let path = record
+            .get(3..)
+            .ok_or_else(|| anyhow::anyhow!("invalid git status path"))?;
         let mut paths = vec![path];
         if status.iter().any(|code| matches!(code, b'R' | b'C')) {
-            paths.push(records.next().ok_or_else(|| anyhow::anyhow!("missing git rename source"))?);
+            paths.push(
+                records
+                    .next()
+                    .ok_or_else(|| anyhow::anyhow!("missing git rename source"))?,
+            );
         }
         for path in paths {
             let mut components = Path::new(path).components();
@@ -380,7 +397,15 @@ fn prepare(project: &Project, slides: &[SlideData], options: PrepareOptions) -> 
         print_planned_step(options.build, "build");
         print_planned_step(options.build, "prune stale outputs");
         if options.build && !options.toc && !options.bib {
-            return build_slides(project, slides, options.concurrent, options.optimize_images, options.full_build, options.force, true);
+            return build_slides(
+                project,
+                slides,
+                options.concurrent,
+                options.optimize_images,
+                options.full_build,
+                options.force,
+                true,
+            );
         }
         if options.build {
             println!("Exact rebuild decisions depend on the preceding source updates. Use build --dry-run after preparing.");
@@ -457,8 +482,14 @@ fn build_slides(
     let output = validate_output_dir(project)?;
     slide_flow::publish::validate_cache_location(project, &output)?;
     let mut session = if dry_run {
-        if project.root_dir.join(".slide-flow/publication.toml").exists() {
-            anyhow::bail!("unfinished publication transaction; run slide-flow clean before previewing");
+        if project
+            .root_dir
+            .join(".slide-flow/publication.toml")
+            .exists()
+        {
+            anyhow::bail!(
+                "unfinished publication transaction; run slide-flow clean before previewing"
+            );
         }
         None
     } else {
@@ -550,13 +581,19 @@ fn build_slides(
                 log::info!("skip: {} (draft)", display_project_path(project, &root.dir));
             }
         }
-        let active: BTreeSet<_> = inputs.slides.keys()
+        let active: BTreeSet<_> = inputs
+            .slides
+            .keys()
             .map(|root| incremental::slide_key(project, root))
             .collect::<anyhow::Result<_>>()?;
         for key in previous.slides.keys().filter(|key| !active.contains(*key)) {
             log::info!("remove: {key} (no longer published)");
         }
-        println!("{} slide(s) would rebuild; snapshot reconciliation: {}", dirty.len(), if unchanged { "not needed" } else { "needed" });
+        println!(
+            "{} slide(s) would rebuild; snapshot reconciliation: {}",
+            dirty.len(),
+            if unchanged { "not needed" } else { "needed" }
+        );
         return Ok(());
     }
     let session = session.as_mut().expect("non-preview build has a session");
@@ -573,8 +610,7 @@ fn build_slides(
     let staged = transaction.staged_project(project)?;
     let stage_output = staged.root_dir.join(&staged.conf.output_dir);
     publication.clear_selected_files(&stage_output, &dirty)?;
-    let mut rendered_assets =
-        render_slides(&staged, &dirty, session, concurrent, optimize_images)?;
+    let mut rendered_assets = render_slides(&staged, &dirty, session, concurrent, optimize_images)?;
     write_project_index(&staged)?;
     publication.reconcile(&stage_output)?;
 
