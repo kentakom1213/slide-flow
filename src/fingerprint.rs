@@ -62,7 +62,10 @@ fn hash_tree(hash: &mut Hasher, path: &Path) -> anyhow::Result<()> {
             hash_tree(hash, &entry.path())?;
         }
     } else {
-        bail!("cannot fingerprint special file or symlink: {}", path.display());
+        bail!(
+            "cannot fingerprint special file or symlink: {}",
+            path.display()
+        );
     }
     Ok(())
 }
@@ -87,7 +90,11 @@ pub fn tool_identity(root: &Path, program: &str) -> anyhow::Result<String> {
         field(&mut hash, canonical.as_os_str().as_encoded_bytes());
         field(&mut hash, file_digest(&canonical)?.as_bytes());
     }
-    match Command::new(program).current_dir(root).arg("--version").output() {
+    match Command::new(program)
+        .current_dir(root)
+        .arg("--version")
+        .output()
+    {
         Ok(output) => {
             field(&mut hash, output.status.to_string().as_bytes());
             // Stderr can contain transient browser/sandbox diagnostics

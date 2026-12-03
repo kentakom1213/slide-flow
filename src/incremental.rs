@@ -77,7 +77,10 @@ impl BuildState {
         let path = Self::path(project);
         let temporary = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
         let result = (|| -> anyhow::Result<()> {
-            let mut file = OpenOptions::new().write(true).create_new(true).open(&temporary)?;
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temporary)?;
             file.write_all(toml::to_string(self)?.as_bytes())?;
             file.sync_all()?;
             drop(file);
@@ -92,8 +95,11 @@ impl BuildState {
 }
 
 pub fn slide_key(project: &Project, path: &Path) -> anyhow::Result<String> {
-    Ok(path.strip_prefix(&project.root_dir)?
-        .to_str().context("slide path must be UTF-8")?.to_string())
+    Ok(path
+        .strip_prefix(&project.root_dir)?
+        .to_str()
+        .context("slide path must be UTF-8")?
+        .to_string())
 }
 
 /// One unit per slide root, including its archives.
@@ -110,15 +116,43 @@ fn record(common: &mut BTreeMap<String, String>, name: impl Into<String>, value:
 pub fn inputs(project: &Project, optimize_images: bool) -> anyhow::Result<Inputs> {
     let mut common = BTreeMap::new();
     record(&mut common, "schema", b"slide-flow-input-v2");
-    record(&mut common, "slide-flow-version", env!("CARGO_PKG_VERSION").as_bytes());
-    record(&mut common, "slide-flow-binary", file_digest(&std::env::current_exe()?)?.as_bytes());
-    record(&mut common, "project-config", toml::to_string(&project.conf)?.as_bytes());
+    record(
+        &mut common,
+        "slide-flow-version",
+        env!("CARGO_PKG_VERSION").as_bytes(),
+    );
+    record(
+        &mut common,
+        "slide-flow-binary",
+        file_digest(&std::env::current_exe()?)?.as_bytes(),
+    );
+    record(
+        &mut common,
+        "project-config",
+        toml::to_string(&project.conf)?.as_bytes(),
+    );
     record(&mut common, "optimize-images", &[u8::from(optimize_images)]);
-    record(&mut common, "platform", format!("{}/{}", std::env::consts::OS, std::env::consts::ARCH).as_bytes());
-    record(&mut common, "project-root", project.root_dir.as_os_str().as_encoded_bytes());
+    record(
+        &mut common,
+        "platform",
+        format!("{}/{}", std::env::consts::OS, std::env::consts::ARCH).as_bytes(),
+    );
+    record(
+        &mut common,
+        "project-root",
+        project.root_dir.as_os_str().as_encoded_bytes(),
+    );
 
-    for key in ["PATH", "LANG", "LC_ALL", "FONTCONFIG_FILE", "FONTCONFIG_PATH",
-        "CHROME_PATH", "PUPPETEER_EXECUTABLE_PATH", "MARP_BROWSER_PATH"] {
+    for key in [
+        "PATH",
+        "LANG",
+        "LC_ALL",
+        "FONTCONFIG_FILE",
+        "FONTCONFIG_PATH",
+        "CHROME_PATH",
+        "PUPPETEER_EXECUTABLE_PATH",
+        "MARP_BROWSER_PATH",
+    ] {
         let name = format!("env:{key}");
         if let Some(value) = std::env::var_os(key) {
             record(&mut common, name, value.as_encoded_bytes());
@@ -127,11 +161,28 @@ pub fn inputs(project: &Project, optimize_images: bool) -> anyhow::Result<Inputs
         }
     }
 
-    let has_marp = project.slides.iter().any(|slide| slide.conf.type_.is_marp() && !slide.conf.draft.unwrap_or(false));
+    let has_marp = project
+        .slides
+        .iter()
+        .any(|slide| slide.conf.type_.is_marp() && !slide.conf.draft.unwrap_or(false));
     if has_marp {
-        record(&mut common, "marp", tool_identity(&project.root_dir, &project.conf.build.marp_binary)?.as_bytes());
-        for name in ["chromium", "chromium-browser", "google-chrome", "firefox", "node"] {
-            record(&mut common, format!("tool:{name}"), tool_identity(&project.root_dir, name)?.as_bytes());
+        record(
+            &mut common,
+            "marp",
+            tool_identity(&project.root_dir, &project.conf.build.marp_binary)?.as_bytes(),
+        );
+        for name in [
+            "chromium",
+            "chromium-browser",
+            "google-chrome",
+            "firefox",
+            "node",
+        ] {
+            record(
+                &mut common,
+                format!("tool:{name}"),
+                tool_identity(&project.root_dir, name)?.as_bytes(),
+            );
         }
         if let Ok(output) = Command::new("fc-list").output() {
             if output.status.success() {
@@ -150,7 +201,11 @@ pub fn inputs(project: &Project, optimize_images: bool) -> anyhow::Result<Inputs
                 ("jpeg", &project.conf.images.jpeg.tool),
                 ("svg", &project.conf.images.svg.tool),
             ] {
-                record(&mut common, format!("optimizer:{name}"), tool_identity(&project.root_dir, tool)?.as_bytes());
+                record(
+                    &mut common,
+                    format!("optimizer:{name}"),
+                    tool_identity(&project.root_dir, tool)?.as_bytes(),
+                );
             }
         }
     }
@@ -159,8 +214,11 @@ pub fn inputs(project: &Project, optimize_images: bool) -> anyhow::Result<Inputs
     let theme = project.root_dir.join(&project.conf.build.theme_dir);
     record(&mut common, "theme", tree_digest(&theme)?.as_bytes());
     if theme.is_dir() {
-        record(&mut common, "theme-dependencies",
-            references.external_digest(project, &theme)?.as_bytes());
+        record(
+            &mut common,
+            "theme-dependencies",
+            references.external_digest(project, &theme)?.as_bytes(),
+        );
     }
     let mut shared = Hasher::new();
     for (name, digest) in &common {
@@ -177,7 +235,10 @@ pub fn inputs(project: &Project, optimize_images: bool) -> anyhow::Result<Inputs
         field(&mut hash, shared.as_bytes());
         field(&mut hash, slide_key(project, &slide.dir)?.as_bytes());
         field(&mut hash, tree_digest(&slide.dir)?.as_bytes());
-        field(&mut hash, references.external_digest(project, &slide.dir)?.as_bytes());
+        field(
+            &mut hash,
+            references.external_digest(project, &slide.dir)?.as_bytes(),
+        );
         slides.insert(slide.dir.clone(), hash.finalize().to_hex().to_string());
     }
     Ok(Inputs { common, slides })
@@ -198,7 +259,10 @@ impl References {
                 r#"(?i)\b(?:src|href|poster)\s*=\s*(?:"([^"]+)"|'([^']+)')"#,
                 r#"(?i)\burl\(\s*(?:"([^"]+)"|'([^']+)'|([^)\s]+))"#,
                 r#"(?i)@import\s+(?:"([^"]+)"|'([^']+)')"#,
-            ].iter().map(|pattern| Regex::new(pattern)).collect::<Result<_, _>>()?,
+            ]
+            .iter()
+            .map(|pattern| Regex::new(pattern))
+            .collect::<Result<_, _>>()?,
         })
     }
 
@@ -244,8 +308,15 @@ impl References {
         visited: &mut BTreeSet<PathBuf>,
         external: &mut BTreeMap<PathBuf, String>,
     ) -> anyhow::Result<()> {
-        if !path.extension().and_then(|ext| ext.to_str())
-            .is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "md" | "css" | "html" | "svg"))
+        if !path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| {
+                matches!(
+                    ext.to_ascii_lowercase().as_str(),
+                    "md" | "css" | "html" | "svg"
+                )
+            })
             || !visited.insert(path.to_path_buf())
         {
             return Ok(());
@@ -262,7 +333,12 @@ impl References {
                 if value.is_empty() || value.contains(':') || Path::new(value).is_absolute() {
                     continue;
                 }
-                let target = normalize(&path.parent().context("reference has no parent")?.join(value));
+                let target = normalize(
+                    &path
+                        .parent()
+                        .context("reference has no parent")?
+                        .join(value),
+                );
                 // Generated outputs and caches cannot be inputs to this
                 // fingerprint. Arbitrary external dependencies remain the
                 // responsibility of the caller (--force).

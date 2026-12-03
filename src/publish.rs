@@ -234,7 +234,11 @@ impl Publication {
     /// Fingerprint all claimed outputs belonging to one slide root. Missing
     /// required files invalidate the entry. Image directories may be absent
     /// when optimized shared assets are used.
-    pub fn slide_output_digest(&self, output: &Path, root: &Path) -> anyhow::Result<Option<String>> {
+    pub fn slide_output_digest(
+        &self,
+        output: &Path,
+        root: &Path,
+    ) -> anyhow::Result<Option<String>> {
         use crate::fingerprint::{field, tree_digest};
         let mut hash = blake3::Hasher::new();
         for (path, claim) in &self.claims {

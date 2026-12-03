@@ -253,10 +253,18 @@ fn optimize_image_refs(
     Ok(report)
 }
 
-fn cache_key(path: &Path, conf: &ImagesConf, extension: &str, tool: &str) -> anyhow::Result<String> {
+fn cache_key(
+    path: &Path,
+    conf: &ImagesConf,
+    extension: &str,
+    tool: &str,
+) -> anyhow::Result<String> {
     let mut hash = blake3::Hasher::new();
     field(&mut hash, b"slide-flow-image-v2");
-    field(&mut hash, path.canonicalize()?.as_os_str().as_encoded_bytes());
+    field(
+        &mut hash,
+        path.canonicalize()?.as_os_str().as_encoded_bytes(),
+    );
     field(&mut hash, file_digest(path)?.as_bytes());
     field(&mut hash, extension.as_bytes());
     field(&mut hash, toml::to_string(conf)?.as_bytes());
@@ -520,6 +528,9 @@ mod cache_fingerprint_tests {
         fs::write(&image, b"def").unwrap();
         let second = cache_key(&image, &conf, "png", "optimizer-v1").unwrap();
         assert_ne!(first, second);
-        assert_ne!(second, cache_key(&image, &conf, "png", "optimizer-v2").unwrap());
+        assert_ne!(
+            second,
+            cache_key(&image, &conf, "png", "optimizer-v2").unwrap()
+        );
     }
 }

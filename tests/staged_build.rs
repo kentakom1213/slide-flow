@@ -127,7 +127,10 @@ fn incremental_build_skips_unchanged_and_rebuilds_only_changed_slide() {
     let first_count = fs::read_to_string(&log).unwrap().lines().count();
     assert!(first_count > 0);
     assert_success(build(root, "--all"));
-    assert_eq!(fs::read_to_string(&log).unwrap().lines().count(), first_count);
+    assert_eq!(
+        fs::read_to_string(&log).unwrap().lines().count(),
+        first_count
+    );
 
     fs::write(root.join("src/first/slide.md"), "# changed").unwrap();
     assert_success(build(root, "--all"));
@@ -136,14 +139,23 @@ fn incremental_build_skips_unchanged_and_rebuilds_only_changed_slide() {
 
     fs::remove_file(root.join("output/first_v1.pdf")).unwrap();
     assert_success(build(root, "--all"));
-    assert_eq!(fs::read_to_string(&log).unwrap().lines().count() - second_count, second_count - first_count);
+    assert_eq!(
+        fs::read_to_string(&log).unwrap().lines().count() - second_count,
+        second_count - first_count
+    );
 
     let before = fs::read_to_string(&log).unwrap().lines().count();
-    assert_success(Command::new(env!("CARGO_BIN_EXE_slide-flow"))
-        .current_dir(root)
-        .args(["build", "--all", "--force", "--no-optimize-images"])
-        .output().unwrap());
-    assert_eq!(fs::read_to_string(&log).unwrap().lines().count() - before, first_count);
+    assert_success(
+        Command::new(env!("CARGO_BIN_EXE_slide-flow"))
+            .current_dir(root)
+            .args(["build", "--all", "--force", "--no-optimize-images"])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(
+        fs::read_to_string(&log).unwrap().lines().count() - before,
+        first_count
+    );
 }
 
 #[test]
@@ -181,7 +193,11 @@ fn unrelated_support_and_parent_path_prose_do_not_invalidate_other_slides() {
     setup(root);
     renderer(root, "printf data > \"$out\"");
     fs::write(root.join("src/first/slide.md"), "# first").unwrap();
-    fs::write(root.join("src/second/slide.md"), "# second\nThe syntax is ../example.").unwrap();
+    fs::write(
+        root.join("src/second/slide.md"),
+        "# second\nThe syntax is ../example.",
+    )
+    .unwrap();
     fs::create_dir(root.join("src/support")).unwrap();
     fs::write(root.join("src/support/note.txt"), "old").unwrap();
     assert_success(build(root, "--all"));
@@ -204,7 +220,11 @@ fn shared_relative_reference_invalidates_only_its_consumers() {
     renderer(root, "printf data > \"$out\"");
     fs::create_dir(root.join("src/support")).unwrap();
     fs::write(root.join("src/support/image.svg"), "<svg/>").unwrap();
-    fs::write(root.join("src/first/slide.md"), "![shared](../support/image.svg)").unwrap();
+    fs::write(
+        root.join("src/first/slide.md"),
+        "![shared](../support/image.svg)",
+    )
+    .unwrap();
     fs::write(root.join("src/second/slide.md"), "# unrelated").unwrap();
     assert_success(build(root, "--all"));
     let log = root.join("render.log");
