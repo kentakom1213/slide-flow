@@ -489,7 +489,7 @@ mod tests {
         let summary = render_summary(&project, &slide).unwrap();
         assert!(summary.starts_with("intro\n  Path:"));
         assert!(summary.contains("Status:       Unlisted"));
-        assert!(summary.contains(&format!("Latest\n  HTML: {}/{}\/\n  PDF:  {}/{}\/pdf/",
+        assert!(summary.contains(&format!("Latest\n  HTML: {}/{}/\n  PDF:  {}/{}/pdf/",
             project.conf.base_url.trim_end_matches('/'), stem,
             project.conf.base_url.trim_end_matches('/'), stem)));
         assert!(summary.find("  v2\n").unwrap() < summary.find("  v1\n").unwrap());
