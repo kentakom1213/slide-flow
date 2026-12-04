@@ -300,7 +300,7 @@ fn render(project: &Project, slide: &Slide) -> anyhow::Result<String> {
                     for url in plan
                         .html_stems
                         .iter()
-                        .map(|stem| join_url(&project.conf.base_url, &stem))
+                        .map(|stem| join_url(&project.conf.base_url, stem))
                     {
                         lines.push(format!("    html: {url}"));
                     }
@@ -308,7 +308,7 @@ fn render(project: &Project, slide: &Slide) -> anyhow::Result<String> {
                     for url in plan
                         .latest_pdf_aliases
                         .iter()
-                        .map(|file| join_url(&project.conf.base_url, &file))
+                        .map(|file| join_url(&project.conf.base_url, file))
                     {
                         lines.push(format!("    pdf_latest: {url}"));
                     }
