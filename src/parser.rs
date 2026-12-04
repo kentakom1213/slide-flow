@@ -45,9 +45,6 @@ pub enum SubCommands {
     Prepare {
         #[command(flatten)]
         targets: OptionalTargetArgs,
-        /// skip project README refresh
-        #[clap(long)]
-        no_refresh: bool,
         /// skip table of contents updates
         #[clap(long)]
         no_toc: bool,
@@ -165,7 +162,7 @@ pub enum ProjectCommands {
     List,
     /// Show project configuration and basic information
     Show,
-    /// Update README.md and output index.html
+    /// Update the public output index.html
     Refresh,
 }
 

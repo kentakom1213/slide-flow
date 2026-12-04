@@ -7,39 +7,13 @@ use askama::Template;
 use crate::{
     project::Project,
     publish::Publication,
-    template::{IndexTemplate, PublishedSlide, ReadmeTemplate},
+    template::{IndexTemplate, PublishedSlide},
 };
 
-/// create list of slides
-/// - index.html
-/// - README.md
+/// Validate the publication plan and update the public index.
 pub fn refresh_project_files(project: &Project) -> anyhow::Result<()> {
     Publication::plan(project)?;
-    refresh_project_readme(project)?;
     write_project_index(project)
-}
-
-/// Update source metadata without modifying the published snapshot.
-pub fn refresh_project_readme(project: &Project) -> anyhow::Result<()> {
-    // get slide configurations
-    let slides = project
-        .slides
-        .iter()
-        .map(|slide| PublishedSlide::from_slide(project, slide))
-        .collect::<Vec<_>>();
-
-    // generate README.md
-    let readme_temp = ReadmeTemplate {
-        project: &project.conf,
-        slides: &slides,
-    };
-
-    // save README.md
-    fs::write(project.root_dir.join("README.md"), readme_temp.render()?)?;
-
-    log::info!("update: README.md");
-
-    Ok(())
 }
 
 /// Generate the index in the supplied output directory, including staging.

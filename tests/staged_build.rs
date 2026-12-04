@@ -271,6 +271,9 @@ fn canonical_ogp_paths_share_one_render() {
     setup(root);
     renderer(root, "printf '%s' \"$out\" > \"$out\"");
     assert_success(build(root, "--all"));
+    let index = fs::read_to_string(root.join("output/index.html")).unwrap();
+    assert!(index.contains("./first/ogp.png"));
+    assert!(index.contains("./second/ogp.png"));
     assert_eq!(
         fs::read(root.join("output/first/ogp.png")).unwrap(),
         fs::read(root.join("output/first/v1/ogp.png")).unwrap()
@@ -428,4 +431,28 @@ fn check_rejects_missing_publishable_input() {
     setup(root);
     fs::remove_file(root.join("src/first/slide.md")).unwrap();
     assert!(!cli(root, &["check"]).status.success());
+}
+
+#[test]
+fn prepare_and_refresh_preserve_user_readme() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    setup(root);
+    let readme = root.join("README.md");
+    fs::write(&readme, "# User-managed documentation\n").unwrap();
+
+    for args in [
+        &["prepare", "--no-build", "--no-toc", "--no-bib"][..],
+        &["project", "refresh"][..],
+    ] {
+        assert_success(
+            Command::new(env!("CARGO_BIN_EXE_slide-flow"))
+                .current_dir(root)
+                .args(args)
+                .output()
+                .unwrap(),
+        );
+        assert_eq!(fs::read_to_string(&readme).unwrap(), "# User-managed documentation\n");
+    }
+    assert!(root.join("output/index.html").exists());
 }
