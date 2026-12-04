@@ -36,6 +36,15 @@ fn explicit_selectors_work_without_a_terminal() {
             .unwrap();
 
         assert!(output.status.success(), "{:?}", output);
-        assert!(String::from_utf8_lossy(&output.stdout).contains("name: alpha"));
+        assert!(String::from_utf8_lossy(&output.stdout).starts_with("alpha\n"));
+        assert!(String::from_utf8_lossy(&output.stdout).contains("Latest"));
+
+        let verbose = Command::new(env!("CARGO_BIN_EXE_slide-flow"))
+            .current_dir(tmp.path())
+            .args(["slide", "show", selector, "--verbose"])
+            .output()
+            .unwrap();
+        assert!(verbose.status.success(), "{:?}", verbose);
+        assert!(String::from_utf8_lossy(&verbose.stdout).contains("name: alpha"));
     }
 }

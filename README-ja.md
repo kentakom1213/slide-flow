@@ -52,7 +52,7 @@ slide-flow migrate <COMMAND>
 
 ```txt
 slide-flow slide add <NAME> [--secret | --public] [--draft] [--type <marp|ipe>]
-slide-flow slide show [NUMBER|DIR]
+slide-flow slide show [NUMBER|DIR] [--verbose]
 slide-flow slide archive <DIR>
 ```
 
@@ -152,6 +152,8 @@ slide-flow slide show src/my-first-slide
 ```
 
 引数を省略すると，組み込みのインタラクティブ検索を開きます．名前や説明で検索し，Enter で選択，Esc でキャンセルできます．候補にはバージョン・形式・公開状態も表示されます．外部の検索ツールは不要です．非対話環境では番号またはディレクトリを指定してください．
+
+標準出力では概要・最新版の URL・バージョン別 URL（新しい順）を表示します．`slide-flow slide show --verbose` で従来のメタデータと URL 一覧を確認できます．URL はローカルの設定から計算され，デプロイ済みかどうかは確認しません．
 
 現在の版を保存して，新しい revision を始めます，
 

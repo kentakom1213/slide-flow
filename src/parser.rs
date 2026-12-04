@@ -224,6 +224,9 @@ pub enum SlidesCommands {
     Show {
         /// slide number from `project list` or slide path like `src/intro`
         selector: Option<String>,
+        /// Show raw metadata and the full URL listing
+        #[clap(short, long)]
+        verbose: bool,
     },
     /// bump slide version and archive current contents
     Archive {
@@ -275,7 +278,7 @@ mod tests {
 
         match cmd.subcommand {
             SubCommands::Slide {
-                command: SlidesCommands::Show { selector },
+                command: SlidesCommands::Show { selector, verbose: false },
             } => assert_eq!(selector.as_deref(), Some("1")),
             other => panic!("unexpected command: {other:?}"),
         }
@@ -288,7 +291,7 @@ mod tests {
         assert!(matches!(
             cmd.subcommand,
             SubCommands::Slide {
-                command: SlidesCommands::Show { selector: None },
+                command: SlidesCommands::Show { selector: None, verbose: false },
             }
         ));
     }
@@ -300,8 +303,19 @@ mod tests {
         assert!(matches!(
             cmd.subcommand,
             SubCommands::Slide {
-                command: SlidesCommands::Show { selector: Some(selector) },
+                command: SlidesCommands::Show { selector: Some(selector), verbose: false },
             } if selector == "src/intro"
+        ));
+    }
+
+    #[test]
+    fn parses_slide_show_verbose() {
+        let cmd = Cmd::try_parse_from(["slide-flow", "slide", "show", "--verbose"]).unwrap();
+        assert!(matches!(
+            cmd.subcommand,
+            SubCommands::Slide {
+                command: SlidesCommands::Show { selector: None, verbose: true },
+            }
         ));
     }
 

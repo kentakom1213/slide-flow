@@ -236,9 +236,9 @@ fn runner() -> anyhow::Result<()> {
                 draft,
                 type_.unwrap_or_default(),
             ),
-            SlidesCommands::Show { selector } => match selector {
-                Some(selector) => show(&project, &selector),
-                None => show_interactive(&project),
+            SlidesCommands::Show { selector, verbose } => match selector {
+                Some(selector) => show(&project, &selector, verbose),
+                None => show_interactive(&project, verbose),
             },
             SlidesCommands::Archive { dir } => bump(&project, dir),
         },
