@@ -8,6 +8,7 @@ pub mod maintenance;
 pub mod migrate;
 pub mod pre_commit;
 pub mod slide;
+mod table;
 pub mod transaction;
 pub mod version;
 pub mod workspace;

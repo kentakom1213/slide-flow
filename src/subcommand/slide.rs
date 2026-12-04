@@ -12,6 +12,8 @@ use crate::{
     template::PublishedSlide,
 };
 
+use super::table::format_rows;
+
 pub fn show(project: &Project, selector: &str) -> anyhow::Result<()> {
     let slide = resolve_selector(project, selector)?;
     println!("{}", render(project, &slide)?);
@@ -46,15 +48,7 @@ fn select_slide(project: &Project) -> anyhow::Result<Option<Slide>> {
         bail!("No managed slides found");
     }
 
-    let candidates = project
-        .slides
-        .iter()
-        .enumerate()
-        .map(|(index, slide)| SlideCandidate {
-            index,
-            label: selection_row(project, index, slide),
-        })
-        .collect::<Vec<_>>();
+    let candidates = slide_candidates(project);
 
     match Select::new("Slide:", candidates)
         .with_help_message("Type to search, Enter to select, Esc to cancel")
@@ -66,7 +60,22 @@ fn select_slide(project: &Project) -> anyhow::Result<Option<Slide>> {
     }
 }
 
-fn selection_row(project: &Project, index: usize, slide: &Slide) -> String {
+fn slide_candidates(project: &Project) -> Vec<SlideCandidate> {
+    let rows = project
+        .slides
+        .iter()
+        .enumerate()
+        .map(|(index, slide)| selection_row(project, index, slide))
+        .collect::<Vec<_>>();
+
+    format_rows(&rows)
+        .into_iter()
+        .enumerate()
+        .map(|(index, label)| SlideCandidate { index, label })
+        .collect()
+}
+
+fn selection_row(project: &Project, index: usize, slide: &Slide) -> [String; 6] {
     let status = if slide.conf.draft.unwrap_or(false) {
         "Draft"
     } else if PublishedSlide::from_slide(project, slide).public {
@@ -80,15 +89,14 @@ fn selection_row(project: &Project, index: usize, slide: &Slide) -> String {
         "Ipe"
     };
 
-    format!(
-        "{}  {}  v{}  {}  {}  {}",
-        index + 1,
+    [
+        (index + 1).to_string(),
         single_line(&slide.conf.name),
-        slide.conf.version,
-        kind,
-        status,
-        single_line(slide.conf.description.as_deref().unwrap_or_default())
-    )
+        format!("v{}", slide.conf.version),
+        kind.to_string(),
+        status.to_string(),
+        single_line(slide.conf.description.as_deref().unwrap_or_default()),
+    ]
 }
 
 // Keep one candidate per line, even when metadata contains newlines or terminal controls.
@@ -282,7 +290,8 @@ mod tests {
         subcommand::{add::add, init::init, version::bump},
     };
 
-    use super::{render, resolve_selector, selection_row, SlideCandidate};
+    use super::{render, resolve_selector, selection_row, slide_candidates};
+    use unicode_width::UnicodeWidthStr;
 
     #[test]
     fn selection_rows_include_searchable_metadata_and_status() {
@@ -299,22 +308,43 @@ mod tests {
         slide.conf.description = Some("研究会\n概要\t詳細".to_string());
 
         let row = selection_row(&project, 0, &slide);
-        assert_eq!(row, "1  alpha  v1  Marp  Public  研究会 概要 詳細");
-        let candidate = SlideCandidate {
-            index: 0,
-            label: row,
-        };
-        assert_eq!(candidate.to_string(), "1  alpha  v1  Marp  Public  研究会 概要 詳細");
         assert_eq!(
-            project.get_slide_by_index(candidate.index).unwrap().conf.name,
-            "alpha"
+            row,
+            ["1", "alpha", "v1", "Marp", "Public", "研究会 概要 詳細"].map(str::to_string)
         );
 
         let slide = project.get_slide_root(Path::new("src/beta")).unwrap();
-        assert!(selection_row(&project, 1, &slide).contains("  Ipe  Unlisted  "));
+        let row = selection_row(&project, 1, &slide);
+        assert_eq!(row[3], "Ipe");
+        assert_eq!(row[4], "Unlisted");
 
         let slide = project.get_slide_root(Path::new("src/gamma")).unwrap();
-        assert!(selection_row(&project, 2, &slide).contains("  Marp  Draft  "));
+        let row = selection_row(&project, 2, &slide);
+        assert_eq!(row[3], "Marp");
+        assert_eq!(row[4], "Draft");
+    }
+
+    #[test]
+    fn candidates_align_columns_and_preserve_slide_indices() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        init(root).unwrap();
+        let project = Project::get(root.to_path_buf()).unwrap();
+        add(&project, "alpha".to_string(), false, false, SlideType::Marp).unwrap();
+        add(&project, "日本語".to_string(), true, false, SlideType::Marp).unwrap();
+
+        let project = Project::get(root.to_path_buf()).unwrap();
+        let candidates = slide_candidates(&project);
+        assert_eq!(candidates.len(), 2);
+
+        let mut version_columns = Vec::new();
+        for (index, candidate) in candidates.iter().enumerate() {
+            assert_eq!(candidate.index, index);
+            assert!(candidate.label.contains(&project.slides[index].conf.name));
+            let (prefix, _) = candidate.label.split_once("v1").unwrap();
+            version_columns.push(prefix.width());
+        }
+        assert_eq!(version_columns[0], version_columns[1]);
     }
 
     #[test]

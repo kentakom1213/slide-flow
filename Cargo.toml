@@ -27,6 +27,7 @@ regex = "1.11.1"
 serde = { version = "1.0.213", features = ["derive"] }
 tokio = { version = "1.43.0", features = ["full", "process", "sync"] }
 toml = "0.8.19"
+unicode-width = "0.2"
 uuid = { version = "1.11.0", features = ["v4"] }
 
 [dev-dependencies]
