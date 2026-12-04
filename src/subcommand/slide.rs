@@ -75,7 +75,7 @@ fn slide_candidates(project: &Project) -> Vec<SlideCandidate> {
         .collect()
 }
 
-fn slide_status(project: &Project, slide: &Slide) -> &'static str {
+pub(super) fn slide_status(project: &Project, slide: &Slide) -> &'static str {
     if slide.conf.draft.unwrap_or(false) {
         "Draft"
     } else if PublishedSlide::from_slide(project, slide).public {
@@ -85,7 +85,7 @@ fn slide_status(project: &Project, slide: &Slide) -> &'static str {
     }
 }
 
-fn slide_kind(slide: &Slide) -> &'static str {
+pub(super) fn slide_kind(slide: &Slide) -> &'static str {
     if slide.conf.type_.is_marp() {
         "Marp"
     } else {
@@ -153,93 +153,105 @@ fn render_summary(project: &Project, slide: &Slide) -> anyhow::Result<String> {
         "Latest".to_string(),
     ];
 
-    let root_plan = PublishPlan::for_slide(project, slide);
-    let root_draft = slide.conf.draft.unwrap_or(false);
-    if root_draft {
+    let links = slide_links(project, slide)?;
+    if links.latest.pdf.is_empty() {
         lines.push("  Not published (Draft)".to_string());
     } else {
-        let stem = root_plan
-            .alias_stems
-            .first()
-            .unwrap_or(&root_plan.canonical_stem);
-        let (html, pdf) = match root_plan.strategy {
-            PathStrategy::Legacy => (stem.clone(), format!("{stem}.pdf")),
-            PathStrategy::CanonicalWithRedirects => (format!("{stem}/"), format!("{stem}/pdf/")),
-        };
-        push_summary_urls(project, slide, &html, &pdf, "  ", &mut lines);
+        push_summary_urls(&links.latest, "  ", &mut lines);
     }
 
     lines.push(String::new());
     lines.push("Versions".to_string());
-    let mut versions = project.get_archived_slides(slide)?;
-    versions.push(slide.clone());
-    versions.sort_by_key(|version| std::cmp::Reverse(version.conf.version));
-    for version in versions {
-        if version.conf.draft.unwrap_or(false) {
-            lines.push(format!("  v{} (Draft)", version.conf.version));
-            continue;
-        }
-        lines.push(format!("  v{}", version.conf.version));
-        let plan = PublishPlan::for_slide(project, &version);
-        let number = version.conf.version;
-        match plan.strategy {
-            PathStrategy::Legacy => {
-                // Legacy HTML has no immutable version URL.
-                if let Some(pdf) = plan.versioned_pdf_stems.first() {
-                    lines.push(format!(
-                        "    PDF:  {}",
-                        join_url(&project.conf.base_url, &format!("{pdf}.pdf"))
-                    ));
-                }
-            }
-            PathStrategy::CanonicalWithRedirects => {
-                // Version redirects are generated from the current root's plan.
-                // If those redirects are not available, use the actual artifact paths.
-                let (html, pdf) = if !root_draft
-                    && root_plan.strategy == PathStrategy::CanonicalWithRedirects
-                    && root_plan.canonical_stem == plan.canonical_stem
-                {
-                    let stem = root_plan
-                        .alias_stems
-                        .first()
-                        .unwrap_or(&root_plan.canonical_stem);
-                    (
-                        format!("{stem}/v{number}/"),
-                        format!("{stem}/pdf/v{number}/"),
-                    )
-                } else {
-                    let stem = &plan.canonical_stem;
-                    (
-                        format!("{stem}/v{number}/"),
-                        format!("{stem}_v{number}.pdf"),
-                    )
-                };
-                push_summary_urls(project, &version, &html, &pdf, "    ", &mut lines);
-            }
-        }
+    for version in links.versions {
+        let suffix = if version.draft { " (Draft)" } else { "" };
+        lines.push(format!("  v{}{suffix}", version.number));
+        push_summary_urls(&version.urls, "    ", &mut lines);
     }
-
     Ok(lines.join("\n"))
 }
 
-fn push_summary_urls(
-    project: &Project,
-    slide: &Slide,
-    html: &str,
-    pdf: &str,
-    indent: &str,
-    lines: &mut Vec<String>,
-) {
-    if slide.conf.type_.is_marp() {
-        lines.push(format!(
-            "{indent}HTML: {}",
+#[derive(Default)]
+pub(super) struct SlideUrls {
+    pub html: String,
+    pub pdf: String,
+}
+
+pub(super) struct VersionLinks {
+    pub number: u8,
+    pub draft: bool,
+    pub urls: SlideUrls,
+}
+
+pub(super) struct SlideLinks {
+    pub latest: SlideUrls,
+    pub versions: Vec<VersionLinks>,
+}
+
+pub(super) fn slide_links(project: &Project, slide: &Slide) -> anyhow::Result<SlideLinks> {
+    let root_plan = PublishPlan::for_slide(project, slide);
+    let root_draft = slide.conf.draft.unwrap_or(false);
+    let stem = root_plan.alias_stems.first().unwrap_or(&root_plan.canonical_stem);
+    let latest = if root_draft {
+        SlideUrls::default()
+    } else {
+        let (html, pdf) = match root_plan.strategy {
+            PathStrategy::Legacy => (stem.clone(), format!("{stem}.pdf")),
+            PathStrategy::CanonicalWithRedirects => (format!("{stem}/"), format!("{stem}/pdf/")),
+        };
+        make_urls(project, slide, &html, &pdf)
+    };
+
+    let mut versions = project.get_archived_slides(slide)?;
+    versions.push(slide.clone());
+    versions.sort_by_key(|version| std::cmp::Reverse(version.conf.version));
+    let versions = versions.into_iter().map(|version| {
+        let number = version.conf.version;
+        let draft = version.conf.draft.unwrap_or(false);
+        // Publication skips the entire root, including its archives, when draft.
+        let urls = if root_draft || draft {
+            SlideUrls::default()
+        } else if root_plan.strategy == PathStrategy::CanonicalWithRedirects {
+            make_urls(project, &version, &format!("{stem}/v{number}/"),
+                &format!("{stem}/pdf/v{number}/"))
+        } else {
+            let plan = PublishPlan::for_slide(project, &version);
+            match plan.strategy {
+                PathStrategy::Legacy => SlideUrls {
+                    html: String::new(),
+                    pdf: plan.versioned_pdf_stems.first().map(|pdf| {
+                        join_url(&project.conf.base_url, &format!("{pdf}.pdf"))
+                    }).unwrap_or_default(),
+                },
+                PathStrategy::CanonicalWithRedirects => {
+                    let stem = &plan.canonical_stem;
+                    make_urls(project, &version, &format!("{stem}/v{number}/"),
+                        &format!("{stem}_v{number}.pdf"))
+                }
+            }
+        };
+        VersionLinks { number, draft, urls }
+    }).collect();
+    Ok(SlideLinks { latest, versions })
+}
+
+fn make_urls(project: &Project, slide: &Slide, html: &str, pdf: &str) -> SlideUrls {
+    SlideUrls {
+        html: if slide.conf.type_.is_marp() {
             join_url(&project.conf.base_url, html)
-        ));
+        } else {
+            String::new()
+        },
+        pdf: join_url(&project.conf.base_url, pdf),
     }
-    lines.push(format!(
-        "{indent}PDF:  {}",
-        join_url(&project.conf.base_url, pdf)
-    ));
+}
+
+fn push_summary_urls(urls: &SlideUrls, indent: &str, lines: &mut Vec<String>) {
+    if !urls.html.is_empty() {
+        lines.push(format!("{indent}HTML: {}", urls.html));
+    }
+    if !urls.pdf.is_empty() {
+        lines.push(format!("{indent}PDF:  {}", urls.pdf));
+    }
 }
 
 fn render(project: &Project, slide: &Slide) -> anyhow::Result<String> {

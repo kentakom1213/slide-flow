@@ -164,6 +164,15 @@ pub enum ProjectCommands {
     Show,
     /// Update the public output index.html
     Refresh,
+    /// Generate a private dashboard (contains unlisted and draft slides)
+    Dashboard {
+        /// Private HTML output path; defaults to .slide-flow/dashboard.html
+        #[clap(long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Open the generated page in the default browser
+        #[clap(long)]
+        open: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]

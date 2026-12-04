@@ -24,6 +24,7 @@ use slide_flow::{
             copy_images_and_collect_assets, copy_ipe_pdf, write_alias_redirects,
             write_ipe_redirects,
         },
+        dashboard::dashboard,
         index::put_index,
         init::init,
         list::list,
@@ -157,6 +158,9 @@ fn runner() -> anyhow::Result<()> {
         ProjectCmd { command } => match command {
             ProjectCommands::List => list(&project),
             ProjectCommands::Show => show_project(&project),
+            ProjectCommands::Dashboard { output, open } => {
+                dashboard(&project, output.as_deref(), open)
+            }
             ProjectCommands::Refresh => {
                 validate_output_dir(&project)?;
                 let _session = BuildSession::new(&project)?;
