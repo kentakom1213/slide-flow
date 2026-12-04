@@ -278,7 +278,11 @@ mod tests {
 
         match cmd.subcommand {
             SubCommands::Slide {
-                command: SlidesCommands::Show { selector, verbose: false },
+                command:
+                    SlidesCommands::Show {
+                        selector,
+                        verbose: false,
+                    },
             } => assert_eq!(selector.as_deref(), Some("1")),
             other => panic!("unexpected command: {other:?}"),
         }
@@ -291,7 +295,10 @@ mod tests {
         assert!(matches!(
             cmd.subcommand,
             SubCommands::Slide {
-                command: SlidesCommands::Show { selector: None, verbose: false },
+                command: SlidesCommands::Show {
+                    selector: None,
+                    verbose: false
+                },
             }
         ));
     }
@@ -314,7 +321,10 @@ mod tests {
         assert!(matches!(
             cmd.subcommand,
             SubCommands::Slide {
-                command: SlidesCommands::Show { selector: None, verbose: true },
+                command: SlidesCommands::Show {
+                    selector: None,
+                    verbose: true
+                },
             }
         ));
     }
