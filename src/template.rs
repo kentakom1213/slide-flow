@@ -2,12 +2,7 @@
 
 use askama::Template;
 
-use crate::{
-    config::PathStrategy,
-    path::PublishPlan,
-    project::Project,
-    slide::Slide,
-};
+use crate::{config::PathStrategy, path::PublishPlan, project::Project, slide::Slide};
 
 #[derive(Debug, Clone)]
 pub struct PublishedSlide {

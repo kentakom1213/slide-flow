@@ -15,7 +15,11 @@ fn private_catalog_contains_all_statuses_and_real_versions() {
     add(&project, "public".into(), false, false, SlideType::Marp).unwrap();
     add(&project, "unlisted".into(), true, false, SlideType::Marp).unwrap();
     add(&project, "draft".into(), true, true, SlideType::Ipe).unwrap();
-    bump(&Project::get(root.to_path_buf()).unwrap(), "src/unlisted".into()).unwrap();
+    bump(
+        &Project::get(root.to_path_buf()).unwrap(),
+        "src/unlisted".into(),
+    )
+    .unwrap();
     let project = Project::get(root.to_path_buf()).unwrap();
     dashboard(&project, None, false).unwrap();
 
@@ -24,7 +28,11 @@ fn private_catalog_contains_all_statuses_and_real_versions() {
     for status in ["Public", "Unlisted", "Draft"] {
         assert!(html.contains(&format!("data-status=\"{status}\"")));
     }
-    let unlisted = project.slides.iter().find(|s| s.conf.name == "unlisted").unwrap();
+    let unlisted = project
+        .slides
+        .iter()
+        .find(|s| s.conf.name == "unlisted")
+        .unwrap();
     let secret = unlisted.conf.secret.as_ref().unwrap();
     assert!(html.contains(&format!("/{secret}/pdf/v1/")));
     assert!(html.contains(&format!("/{secret}/pdf/v2/")));
@@ -32,7 +40,11 @@ fn private_catalog_contains_all_statuses_and_real_versions() {
     assert!(html.contains("/public/ogp.png\""));
     assert!(html.contains("referrerpolicy=\"no-referrer\""));
     assert!(!html.contains("Contains unlisted slide URLs."));
-    let draft = project.slides.iter().find(|s| s.conf.name == "draft").unwrap();
+    let draft = project
+        .slides
+        .iter()
+        .find(|s| s.conf.name == "draft")
+        .unwrap();
     assert!(!html.contains(draft.conf.secret.as_ref().unwrap()));
     assert!(!html.contains(&format!("/{secret}/pdf/v3/")));
     assert!(!root.join("output/index.html").exists());
@@ -40,7 +52,10 @@ fn private_catalog_contains_all_statuses_and_real_versions() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
     }
 }
 
@@ -74,7 +89,9 @@ fn cli_can_write_to_external_directory() {
         .output()
         .unwrap();
     assert!(result.status.success(), "{:?}", result);
-    assert!(fs::read_to_string(output).unwrap().contains("Private dashboard"));
+    assert!(fs::read_to_string(output)
+        .unwrap()
+        .contains("Private dashboard"));
 }
 
 #[test]
@@ -86,8 +103,16 @@ fn dashboard_defaults_to_newest_git_update_date() {
     let git = |args: &[&str], date: &str| {
         let output = Command::new("git")
             .current_dir(root)
-            .args(["-c", "user.name=Dashboard Test", "-c", "user.email=test@example.com",
-                "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"])
+            .args([
+                "-c",
+                "user.name=Dashboard Test",
+                "-c",
+                "user.email=test@example.com",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+            ])
             .args(args)
             .env("GIT_AUTHOR_DATE", date)
             .env("GIT_COMMITTER_DATE", date)
@@ -110,7 +135,14 @@ fn dashboard_defaults_to_newest_git_update_date() {
     fs::write(root.join("src/z-old/slide.md"), "# edited").unwrap();
     git(&["add", "--", "src/z-old"], edited);
     git(&["commit", "-qm", "Edit old slide"], edited);
-    add(&project, "zz-untracked".into(), false, false, SlideType::Marp).unwrap();
+    add(
+        &project,
+        "zz-untracked".into(),
+        false,
+        false,
+        SlideType::Marp,
+    )
+    .unwrap();
 
     let project = Project::get(root.to_path_buf()).unwrap();
     dashboard(&project, None, false).unwrap();

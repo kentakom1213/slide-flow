@@ -452,7 +452,10 @@ fn prepare_and_refresh_preserve_user_readme() {
                 .output()
                 .unwrap(),
         );
-        assert_eq!(fs::read_to_string(&readme).unwrap(), "# User-managed documentation\n");
+        assert_eq!(
+            fs::read_to_string(&readme).unwrap(),
+            "# User-managed documentation\n"
+        );
     }
     assert!(root.join("output/index.html").exists());
 }

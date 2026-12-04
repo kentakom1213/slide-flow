@@ -190,7 +190,10 @@ pub(super) struct SlideLinks {
 pub(super) fn slide_links(project: &Project, slide: &Slide) -> anyhow::Result<SlideLinks> {
     let root_plan = PublishPlan::for_slide(project, slide);
     let root_draft = slide.conf.draft.unwrap_or(false);
-    let stem = root_plan.alias_stems.first().unwrap_or(&root_plan.canonical_stem);
+    let stem = root_plan
+        .alias_stems
+        .first()
+        .unwrap_or(&root_plan.canonical_stem);
     let latest = if root_draft {
         SlideUrls::default()
     } else {
@@ -204,33 +207,50 @@ pub(super) fn slide_links(project: &Project, slide: &Slide) -> anyhow::Result<Sl
     let mut versions = project.get_archived_slides(slide)?;
     versions.push(slide.clone());
     versions.sort_by_key(|version| std::cmp::Reverse(version.conf.version));
-    let versions = versions.into_iter().map(|version| {
-        let number = version.conf.version;
-        let draft = version.conf.draft.unwrap_or(false);
-        // Publication skips the entire root, including its archives, when draft.
-        let urls = if root_draft || draft {
-            SlideUrls::default()
-        } else if root_plan.strategy == PathStrategy::CanonicalWithRedirects {
-            make_urls(project, &version, &format!("{stem}/v{number}/"),
-                &format!("{stem}/pdf/v{number}/"))
-        } else {
-            let plan = PublishPlan::for_slide(project, &version);
-            match plan.strategy {
-                PathStrategy::Legacy => SlideUrls {
-                    html: String::new(),
-                    pdf: plan.versioned_pdf_stems.first().map(|pdf| {
-                        join_url(&project.conf.base_url, &format!("{pdf}.pdf"))
-                    }).unwrap_or_default(),
-                },
-                PathStrategy::CanonicalWithRedirects => {
-                    let stem = &plan.canonical_stem;
-                    make_urls(project, &version, &format!("{stem}/v{number}/"),
-                        &format!("{stem}_v{number}.pdf"))
+    let versions = versions
+        .into_iter()
+        .map(|version| {
+            let number = version.conf.version;
+            let draft = version.conf.draft.unwrap_or(false);
+            // Publication skips the entire root, including its archives, when draft.
+            let urls = if root_draft || draft {
+                SlideUrls::default()
+            } else if root_plan.strategy == PathStrategy::CanonicalWithRedirects {
+                make_urls(
+                    project,
+                    &version,
+                    &format!("{stem}/v{number}/"),
+                    &format!("{stem}/pdf/v{number}/"),
+                )
+            } else {
+                let plan = PublishPlan::for_slide(project, &version);
+                match plan.strategy {
+                    PathStrategy::Legacy => SlideUrls {
+                        html: String::new(),
+                        pdf: plan
+                            .versioned_pdf_stems
+                            .first()
+                            .map(|pdf| join_url(&project.conf.base_url, &format!("{pdf}.pdf")))
+                            .unwrap_or_default(),
+                    },
+                    PathStrategy::CanonicalWithRedirects => {
+                        let stem = &plan.canonical_stem;
+                        make_urls(
+                            project,
+                            &version,
+                            &format!("{stem}/v{number}/"),
+                            &format!("{stem}_v{number}.pdf"),
+                        )
+                    }
                 }
+            };
+            VersionLinks {
+                number,
+                draft,
+                urls,
             }
-        };
-        VersionLinks { number, draft, urls }
-    }).collect();
+        })
+        .collect();
     Ok(SlideLinks { latest, versions })
 }
 

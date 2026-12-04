@@ -30,9 +30,7 @@ use slide_flow::{
         list::list,
         maintenance::{check_project, clean_project, doctor},
         migrate::{apply, plan, status, ApplyOptions},
-        pre_commit::{
-            prune_stale_outputs, refresh_project_files, write_project_index,
-        },
+        pre_commit::{prune_stale_outputs, refresh_project_files, write_project_index},
         slide::{show, show_interactive},
         transaction::OutputTransaction,
         version::bump,
