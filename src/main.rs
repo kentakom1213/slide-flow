@@ -48,7 +48,9 @@ use std::{
 fn init_logger() {
     env_logger::Builder::new()
         .format(|buf, record| writeln!(buf, "[{}] {}", record.level(), record.args()))
-        .filter(None, log::LevelFilter::Trace)
+        .filter_level(log::LevelFilter::Warn)
+        .filter_module("slide_flow", log::LevelFilter::Info)
+        .parse_default_env()
         .init();
 }
 
