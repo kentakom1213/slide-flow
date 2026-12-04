@@ -62,6 +62,7 @@ slide-flow slide archive <DIR>
 slide-flow project list
 slide-flow project show
 slide-flow project refresh
+slide-flow project dashboard [--open] [--output FILE]
 ```
 
 画像と pruning 操作です，
@@ -404,3 +405,16 @@ slide-flow clean --all    # キャッシュと公開成果物を削除
 ```
 
 通常の `clean` では公開成果物を削除しません．キャッシュ削除は `.slide-flow/cache/` 内に限定しています．`.slide-flow/` と生成済み公開ディレクトリは Git の管理対象外にしてください．更新後の初回ビルドでは差分ビルド状態が再構築されます．既存の公開 URL の変更は不要です．`secret` は非掲載 URL であり，アクセス制御ではありません．`check`・`doctor` は画像・外部依存関係・ブラウザの完全な動作検証ではありません．
+
+
+### 非公開管理ページ
+
+Draft・Unlisted を含む全スライドの管理用 HTML を生成します．
+
+```sh
+slide-flow project dashboard
+slide-flow project dashboard --open
+slide-flow project dashboard --output /var/lib/slides-dashboard/index.html
+```
+
+既定の出力先は `.slide-flow/dashboard.html` です．出力先を指定する場合は親ディレクトリを作成しておいてください．限定公開 URL を含むため，公開ディレクトリや Git に含めないでください．Unix では権限 0600 の一時ファイルから置換します．通常のビルドからは独立した明示的な操作です．URL はローカル設定から計算され，公開先での動作確認は行いません．ブラウザ起動には macOS の `open`，Linux の `xdg-open` を使用します．

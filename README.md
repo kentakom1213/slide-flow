@@ -62,6 +62,7 @@ Project commands:
 slide-flow project list
 slide-flow project show
 slide-flow project refresh
+slide-flow project dashboard [--open] [--output FILE]
 ```
 
 Image and pruning commands:
@@ -418,3 +419,16 @@ slide-flow clean --all    # cache and outputs
 ```
 
 `clean` preserves the output tree unless `--outputs` or `--all` is specified. Cache deletion is restricted to the dedicated `.slide-flow/cache/` subtree. The build lock is retained. Keep `.slide-flow/` and the generated output directory out of version control. The first build after upgrading regenerates local state; no changes to existing public slide URLs are required. `secret` paths are unlisted URLs, not access control. `check` and `doctor` are not guarantees that every external image or browser dependency can render successfully.
+
+
+### Private dashboard
+
+Generate a self-contained, private HTML catalog of all managed slides, including drafts and unlisted entries:
+
+```sh
+slide-flow project dashboard
+slide-flow project dashboard --open
+slide-flow project dashboard --output /var/lib/slides-dashboard/index.html
+```
+
+The default destination is `.slide-flow/dashboard.html`. Explicit output parents must already exist. Keep the dashboard outside public output and Git; it includes unlisted URLs. On Unix the file is replaced with a private 0600 temporary file. Generation is explicit and does not run as part of build. Serve it only over an access-controlled private network. URLs are computed from local metadata, not verified against the deployment. The browser opener uses `open` on macOS and `xdg-open` on Linux.
