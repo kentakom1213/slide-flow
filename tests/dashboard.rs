@@ -78,7 +78,7 @@ fn cli_can_write_to_external_directory() {
 }
 
 #[test]
-fn dashboard_defaults_to_newest_git_creation_date() {
+fn dashboard_defaults_to_newest_git_update_date() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     init(root).unwrap();
@@ -115,12 +115,16 @@ fn dashboard_defaults_to_newest_git_creation_date() {
     let project = Project::get(root.to_path_buf()).unwrap();
     dashboard(&project, None, false).unwrap();
     let html = fs::read_to_string(root.join(".slide-flow/dashboard.html")).unwrap();
-    assert!(html.contains("value=\"created-desc\" selected"));
+    assert!(html.contains("value=\"updated-desc\" selected"));
+    assert!(html.contains("value=\"created-desc\""));
+    assert!(html.contains("data-created=\"1704067200\" data-updated=\"1704240000\""));
+    assert!(html.contains("data-created=\"1704153600\" data-updated=\"1704153600\""));
+    assert!(html.contains("data-created=\"0\" data-updated=\"0\""));
     assert!(html.contains("data-created=\"1704067200\""));
     assert!(html.contains("data-created=\"1704153600\""));
     assert!(html.contains("data-created=\"0\""));
     let new = html.find("class=\"title\">a-new</strong>").unwrap();
     let old = html.find("class=\"title\">z-old</strong>").unwrap();
     let unknown = html.find("class=\"title\">zz-untracked</strong>").unwrap();
-    assert!(new < old && old < unknown);
+    assert!(old < new && new < unknown);
 }

@@ -121,7 +121,9 @@
       <option value="">All types</option><option>Marp</option><option>Ipe</option>
     </select>
     <select id="sort" aria-label="Sort slides">
-      <option value="created-desc" selected>Created: newest first</option>
+      <option value="updated-desc" selected>Updated: newest first</option>
+      <option value="updated-asc">Updated: oldest first</option>
+      <option value="created-desc">Created: newest first</option>
       <option value="created-asc">Created: oldest first</option>
       <option value="name-desc">Name Z–A</option>
       <option value="name-asc">Name A–Z</option>
@@ -131,7 +133,7 @@
   <div class="catalog">
     <div id="entries">
     {% for slide in slides %}
-    <article class="entry" data-status="{{ slide.status }}" data-kind="{{ slide.kind }}" data-created="{{ slide.created_unix }}">
+    <article class="entry" data-status="{{ slide.status }}" data-kind="{{ slide.kind }}" data-created="{{ slide.created_unix }}" data-updated="{{ slide.updated_unix }}">
       <div class="row">
         <div class="name">
           <strong class="title">{{ slide.name }}</strong>
@@ -154,7 +156,8 @@
       <details>
         <summary>View details</summary>
         <p class="path muted">{{ slide.path }}</p>
-        <p class="muted">Created (Git): {% if slide.created_unix == 0 %}Unknown{% else %}<time class="created" data-unix="{{ slide.created_unix }}">{{ slide.created_unix }} (Unix time)</time>{% endif %}</p>
+        <p class="muted">Created (Git): {% if slide.created_unix == 0 %}Unknown{% else %}<time class="slide-date" data-unix="{{ slide.created_unix }}">{{ slide.created_unix }} (Unix time)</time>{% endif %}</p>
+        <p class="muted">Updated (Git): {% if slide.updated_unix == 0 %}Unknown{% else %}<time class="slide-date" data-unix="{{ slide.updated_unix }}">{{ slide.updated_unix }} (Unix time)</time>{% endif %}</p>
         <div class="versions">
         {% for version in slide.links.versions %}
           <div class="version-row">
@@ -201,9 +204,10 @@
     const direction = sort.value.endsWith('-asc') ? 1 : -1;
     const byName = (a, b) => title(a).localeCompare(title(b), undefined, {numeric: true});
     cards.sort((a, b) => {
-      if (!sort.value.startsWith('created-')) return direction * byName(a, b);
-      const x = Number(a.dataset.created);
-      const y = Number(b.dataset.created);
+      if (sort.value.startsWith('name-')) return direction * byName(a, b);
+      const key = sort.value.startsWith('updated-') ? 'updated' : 'created';
+      const x = Number(a.dataset[key]);
+      const y = Number(b.dataset[key]);
       // Unknown dates stay last in either direction.
       if (!x || !y) return Number(!x) - Number(!y) || byName(a, b);
       return direction * (x - y) || byName(a, b);
@@ -255,7 +259,7 @@
   const date = new Date(Number(time.dataset.unix) * 1000);
   time.dateTime = date.toISOString();
   time.textContent = date.toLocaleString();
-  for (const created of entries.querySelectorAll('.created')) {
+  for (const created of entries.querySelectorAll('.slide-date')) {
     const date = new Date(Number(created.dataset.unix) * 1000);
     if (Number.isFinite(date.getTime())) {
       created.dateTime = date.toISOString();

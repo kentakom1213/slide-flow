@@ -25,6 +25,7 @@ struct DashboardSlide {
     path: String,
     version: u8,
     created_unix: u64,
+    updated_unix: u64,
     status: &'static str,
     kind: &'static str,
     links: SlideLinks,
@@ -57,6 +58,7 @@ pub fn dashboard(project: &Project, output: Option<&Path>, open: bool) -> anyhow
             } else {
                 0
             },
+            updated_unix: git_updated_at(&project.root_dir, &slide.dir).unwrap_or(0),
             status: slide_status(project, slide),
             kind: slide_kind(slide),
             links: slide_links(project, slide)?,
@@ -72,8 +74,8 @@ pub fn dashboard(project: &Project, output: Option<&Path>, open: bool) -> anyhow
         })
     }).collect::<anyhow::Result<Vec<_>>>()?;
     slides.sort_by(|a, b| {
-        b.created_unix
-            .cmp(&a.created_unix)
+        b.updated_unix
+            .cmp(&a.updated_unix)
             .then_with(|| a.name.cmp(&b.name))
             .then_with(|| a.path.cmp(&b.path))
     });
@@ -125,6 +127,22 @@ fn git_created_at(root: &Path, config: &Path) -> Option<u64> {
         .lines()
         .filter_map(|line| line.trim().parse::<u64>().ok())
         .last()
+}
+
+// Include source, metadata, images and archived versions under the slide
+// directory, not just modifications to slide.toml.
+fn git_updated_at(root: &Path, dir: &Path) -> Option<u64> {
+    let relative = dir.strip_prefix(root).ok()?;
+    let output = Command::new("git")
+        .current_dir(root)
+        .args(["--literal-pathspecs", "log", "-1", "--format=%at", "--"])
+        .arg(relative)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&output.stdout).trim().parse().ok()
 }
 
 fn output_path(project: &Project, requested: Option<&Path>) -> anyhow::Result<PathBuf> {
