@@ -30,7 +30,7 @@ use slide_flow::{
         maintenance::{check_project, clean_project, doctor},
         migrate::{apply, plan, status, ApplyOptions},
         pre_commit::{
-            prune_stale_outputs, refresh_project_files, refresh_project_readme, write_project_index,
+            prune_stale_outputs, refresh_project_files, write_project_index,
         },
         slide::{show, show_interactive},
         transaction::OutputTransaction,
@@ -103,7 +103,6 @@ fn runner() -> anyhow::Result<()> {
         }
         Prepare {
             targets,
-            no_refresh,
             no_toc,
             no_bib,
             no_build,
@@ -117,7 +116,6 @@ fn runner() -> anyhow::Result<()> {
                 &project,
                 &slides,
                 PrepareOptions {
-                    refresh: !no_refresh,
                     full_build: all_targets(&targets),
                     toc: !no_toc,
                     bib: !no_bib,
@@ -246,7 +244,6 @@ fn runner() -> anyhow::Result<()> {
 }
 
 struct PrepareOptions {
-    refresh: bool,
     full_build: bool,
     toc: bool,
     bib: bool,
@@ -386,9 +383,7 @@ fn update_bib(slides: &[SlideData]) -> anyhow::Result<()> {
 }
 
 fn prepare(project: &Project, slides: &[SlideData], options: PrepareOptions) -> anyhow::Result<()> {
-    if options.refresh || options.build {
-        Publication::plan(project)?;
-    }
+    Publication::plan(project)?;
     if options.dry_run {
         println!("Targets:");
         for slide in slides {
@@ -396,7 +391,6 @@ fn prepare(project: &Project, slides: &[SlideData], options: PrepareOptions) -> 
         }
 
         println!("Planned steps:");
-        print_planned_step(options.refresh, "project refresh");
         print_planned_step(options.toc, "toc");
         print_planned_step(options.bib, "bib");
         print_planned_step(options.build, "build");
@@ -418,9 +412,6 @@ fn prepare(project: &Project, slides: &[SlideData], options: PrepareOptions) -> 
         return Ok(());
     }
 
-    if options.refresh {
-        refresh_project_readme(project)?;
-    }
     if options.toc {
         update_toc(slides, true)?;
     }

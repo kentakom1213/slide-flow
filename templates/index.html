@@ -1,103 +1,177 @@
 <!doctype html>
 <html lang="ja">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Slides</title>
-    <style>
-      body {
-        font-family: Arial, sans-serif;
-        background-color: #f4f4f9;
-        color: #333;
-        margin: 0;
-        padding: 20px;
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Slides</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --background: #f6f7f9;
+      --surface: #ffffff;
+      --text: #20242d;
+      --muted: #596575;
+      --border: #dce1e8;
+      --accent: #205cb7;
+      --preview: #edf1f6;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #12161d;
+        --surface: #1c222c;
+        --text: #eef1f6;
+        --muted: #b1bdcc;
+        --border: #354052;
+        --accent: #99bdff;
+        --preview: #252e3a;
       }
-      .container {
-        max-width: 1200px;
-        margin: 0 auto;
-      }
-      h1 {
-        text-align: center;
-        margin-bottom: 20px;
-      }
-      .slide-card {
-        background-color: #fff;
-        border: 1px solid #ddd;
-        border-radius: 8px;
-        padding: 20px;
-        margin-bottom: 20px;
-        box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
-        transition: transform 0.2s;
-      }
-      .slide-card:hover {
-        transform: scale(1.02);
-      }
-      .slide-title {
-        font-size: 1.5em;
-        margin: 0 0 10px;
-      }
-      .slide-date {
-        font-size: 0.9em;
-        color: #666;
-      }
-      .slide-description {
-        margin-top: 10px;
-        font-size: 1em;
-        color: #555;
-      }
-      .button-group {
-        margin-top: 10px;
-      }
-      .link-button {
-        display: inline-block;
-        padding: 10px 15px;
-        margin-top: 10px;
-        color: #fff;
-        background-color: #007bff;
-        text-decoration: none;
-        border-radius: 5px;
-        transition: background-color 0.2s;
-      }
-      .link-button:hover {
-        background-color: #0056b3;
-      }
-      .pdf-button {
-        display: inline-block;
-        padding: 10px 15px;
-        margin-top: 10px;
-        color: #fff;
-        background-color: #28a745;
-        text-decoration: none;
-        border-radius: 5px;
-        transition: background-color 0.2s;
-      }
-      .pdf-button:hover {
-        background-color: #218838;
-      }
-    </style>
-  </head>
-  <body>
-    <div class="container">
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--background);
+      color: var(--text);
+      font: 16px/1.6 system-ui, sans-serif;
+    }
+    main { max-width: 1200px; margin: auto; padding: 48px 24px 64px; }
+    header { margin-bottom: 28px; }
+    h1 { margin: 0; font-size: clamp(2rem, 5vw, 3rem); letter-spacing: -.04em; }
+    .subtitle { color: var(--muted); margin: 4px 0 24px; }
+    .search {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+    }
+    input {
+      flex: 1 1 240px;
+      max-width: 460px;
+      min-width: 0;
+      font: inherit;
+      color: var(--text);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 14px;
+    }
+    #count { color: var(--muted); font-size: .875rem; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
+      gap: 20px;
+    }
+    .card {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+    [hidden] { display: none !important; }
+    .preview {
+      display: grid;
+      place-items: center;
+      aspect-ratio: 16 / 9;
+      overflow: hidden;
+      color: var(--muted);
+      background: var(--preview);
+      text-decoration: none;
+      border-bottom: 1px solid var(--border);
+    }
+    .preview img {
+      grid-area: 1 / 1;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+    .placeholder { grid-area: 1 / 1; font-weight: 600; letter-spacing: .12em; }
+    .content { display: flex; flex: 1; flex-direction: column; padding: 18px; }
+    h2 { margin: 0 0 8px; font-size: 1.05rem; line-height: 1.45; overflow-wrap: anywhere; }
+    .description { margin: 0 0 16px; color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
+    .button {
+      display: inline-block;
+      padding: 7px 14px;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: .875rem;
+    }
+    .button:hover { border-color: var(--accent); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    @media (max-width: 480px) {
+      main { padding: 28px 16px 40px; }
+      .grid { gap: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
       <h1>Slides</h1>
-
-      {% for slide in slides %} {% if slide.public && !slide.draft %}
-      <div class="slide-card">
-        <div class="slide-title">{{ slide.name }}</div>
-        {% if !slide.description.is_empty() %}
-        <div class="slide-description">{{ slide.description }}</div>
-        {% endif %}
-        <div class="button-group">
-          {% if slide.is_marp %}
-          <a class="link-button" href="./{{ slide.slide_path }}">
-            Slide
-          </a>
-          {% endif %}
-          <a class="pdf-button" href="./{{ slide.pdf_path }}">
-            PDF
-          </a>
-        </div>
+      <p class="subtitle">Presentations and lecture materials</p>
+      <div class="search" hidden id="search-controls">
+        <input type="search" id="query" aria-label="Search slides" placeholder="Search slides…">
+        <span id="count" aria-live="polite"></span>
       </div>
-      {% endif %} {% endfor %}
-    </div>
-  </body>
+    </header>
+    <section class="grid" aria-label="Public slides">
+      {% for slide in slides %}
+      {% if slide.public && !slide.draft %}
+      <article class="card">
+        <a class="preview" href="./{% if slide.is_marp %}{{ slide.slide_path }}{% else %}{{ slide.pdf_path }}{% endif %}" aria-label="Open {{ slide.name }}">
+          {% if !slide.ogp_path.is_empty() %}
+          <span class="placeholder" aria-hidden="true">SLIDES</span>
+          <img src="./{{ slide.ogp_path }}" alt="" loading="lazy" decoding="async">
+          {% else %}
+          <span class="placeholder" aria-hidden="true">{% if slide.is_marp %}SLIDES{% else %}PDF{% endif %}</span>
+          {% endif %}
+        </a>
+        <div class="content">
+          <h2>{{ slide.name }}</h2>
+          {% if !slide.description.is_empty() %}
+          <p class="description">{{ slide.description }}</p>
+          {% endif %}
+          <div class="actions">
+            {% if slide.is_marp %}
+            <a class="button" href="./{{ slide.slide_path }}">Slides</a>
+            {% endif %}
+            <a class="button" href="./{{ slide.pdf_path }}">PDF</a>
+          </div>
+        </div>
+      </article>
+      {% endif %}
+      {% endfor %}
+    </section>
+    <p id="empty" hidden>No matching slides.</p>
+  </main>
+  <script>
+    const cards = Array.from(document.querySelectorAll('.card'));
+    for (const image of document.querySelectorAll('.preview img')) {
+      const hideBroken = () => { image.hidden = true; };
+      image.addEventListener('error', hideBroken);
+      if (image.complete && !image.naturalWidth) hideBroken();
+    }
+    const query = document.getElementById('query');
+    const count = document.getElementById('count');
+    const empty = document.getElementById('empty');
+    const searchable = cards.map(card => card.querySelector('.content').textContent.normalize('NFKC').toLowerCase());
+    function filter() {
+      const terms = query.value.normalize('NFKC').toLowerCase().trim().split(/\s+/);
+      let visible = 0;
+      cards.forEach((card, i) => {
+        card.hidden = !terms.every(term => searchable[i].includes(term));
+        if (!card.hidden) visible++;
+      });
+      count.textContent = visible + ' / ' + cards.length + ' slides';
+      empty.hidden = visible !== 0;
+    }
+    document.getElementById('search-controls').hidden = false;
+    query.addEventListener('input', filter);
+    filter();
+  </script>
+</body>
 </html>

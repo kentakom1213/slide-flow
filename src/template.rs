@@ -3,7 +3,7 @@
 use askama::Template;
 
 use crate::{
-    config::{PathStrategy, ProjectConf},
+    config::PathStrategy,
     path::PublishPlan,
     project::Project,
     slide::Slide,
@@ -20,6 +20,7 @@ pub struct PublishedSlide {
     pub slide_version_paths: Vec<String>,
     pub pdf_path: String,
     pub pdf_version_paths: Vec<String>,
+    pub ogp_path: String,
 }
 
 impl PublishedSlide {
@@ -60,6 +61,16 @@ impl PublishedSlide {
             })
             .collect();
 
+        let ogp_path = if public
+            && !slide.conf.draft.unwrap_or(false)
+            && slide.conf.type_.is_marp()
+            && plan.strategy == PathStrategy::CanonicalWithRedirects
+        {
+            plan.ogp_image_paths.first().cloned().unwrap_or_default()
+        } else {
+            String::new()
+        };
+
         Self {
             name: slide.conf.name.clone(),
             description: slide.conf.description.clone().unwrap_or_default(),
@@ -70,6 +81,7 @@ impl PublishedSlide {
             slide_version_paths,
             pdf_path,
             pdf_version_paths,
+            ogp_path,
         }
     }
 }
@@ -80,19 +92,11 @@ pub struct IndexTemplate<'a> {
     pub slides: &'a [PublishedSlide],
 }
 
-#[derive(Template)]
-#[template(path = "readme.md")]
-pub struct ReadmeTemplate<'a> {
-    pub project: &'a ProjectConf,
-    pub slides: &'a [PublishedSlide],
-}
-
 #[cfg(test)]
 mod test_template {
     use askama::Template;
 
     use super::*;
-    use crate::config::{BuildConf, TemplateConf};
 
     #[test]
     fn test_index() {
@@ -107,6 +111,7 @@ mod test_template {
                 slide_version_paths: vec!["title1/v1/".to_string()],
                 pdf_path: "title1.pdf".to_string(),
                 pdf_version_paths: vec!["title1_v1.pdf".to_string()],
+                ogp_path: "title1/ogp.png".to_string(),
             },
             PublishedSlide {
                 name: "title2".to_string(),
@@ -118,6 +123,7 @@ mod test_template {
                 slide_version_paths: vec![],
                 pdf_path: "uuid.pdf".to_string(),
                 pdf_version_paths: vec!["uuid_v1.pdf".to_string()],
+                ogp_path: "".to_string(),
             },
             PublishedSlide {
                 name: "title3".to_string(),
@@ -129,6 +135,7 @@ mod test_template {
                 slide_version_paths: vec![],
                 pdf_path: "path.pdf".to_string(),
                 pdf_version_paths: vec!["path_v1.pdf".to_string()],
+                ogp_path: "".to_string(),
             },
             PublishedSlide {
                 name: "title4".to_string(),
@@ -140,100 +147,18 @@ mod test_template {
                 slide_version_paths: vec![],
                 pdf_path: "title4.pdf".to_string(),
                 pdf_version_paths: vec!["title4_v1.pdf".to_string()],
+                ogp_path: "".to_string(),
             },
         ];
         let template = IndexTemplate { slides: &slides };
 
         let result = template.render().expect("Failed to format");
-        eprintln!("{result}");
-    }
-
-    #[test]
-    fn test_readme() {
-        let template = TemplateConf {
-            slide: String::new(),
-            index: String::new(),
-            suffix: String::new(),
-        };
-
-        let build_conf = BuildConf {
-            theme_dir: String::new(),
-            marp_binary: String::new(),
-            path_strategy: Default::default(),
-        };
-
-        let project = ProjectConf {
-            name: "my-project".to_string(),
-            author: "powell".to_string(),
-            base_url: "https://test.dev/slides/".to_string(),
-            output_dir: "output".to_string(),
-            template,
-            build: build_conf,
-            images: Default::default(),
-        };
-
-        let slides = vec![
-            PublishedSlide {
-                name: "title1".to_string(),
-                description: String::new(),
-                draft: false,
-                is_marp: true,
-                public: true,
-                slide_path: "title1".to_string(),
-                slide_version_paths: vec!["title1/v1/".to_string()],
-                pdf_path: "title1.pdf".to_string(),
-                pdf_version_paths: vec!["title1_v1.pdf".to_string()],
-            },
-            PublishedSlide {
-                name: "title2".to_string(),
-                description: String::new(),
-                draft: false,
-                is_marp: false,
-                public: false,
-                slide_path: "uuid".to_string(),
-                slide_version_paths: vec![],
-                pdf_path: "uuid.pdf".to_string(),
-                pdf_version_paths: vec!["uuid_v1.pdf".to_string()],
-            },
-            PublishedSlide {
-                name: "title3".to_string(),
-                description: String::new(),
-                draft: true,
-                is_marp: true,
-                public: true,
-                slide_path: "path".to_string(),
-                slide_version_paths: vec![],
-                pdf_path: "path.pdf".to_string(),
-                pdf_version_paths: vec!["path_v1.pdf".to_string()],
-            },
-            PublishedSlide {
-                name: "title4".to_string(),
-                description: "タイトル4".to_string(),
-                draft: false,
-                is_marp: true,
-                public: true,
-                slide_path: "title4".to_string(),
-                slide_version_paths: vec![],
-                pdf_path: "title4.pdf".to_string(),
-                pdf_version_paths: vec!["title4_v1.pdf".to_string()],
-            },
-        ];
-
-        let template = ReadmeTemplate {
-            project: &project,
-            slides: &slides,
-        };
-
-        let result = template.render().expect("Failed to format");
-        assert!(result.contains("# slides
-
-[Slides List](https://test.dev/slides/)
-
-| Title | Slide | PDF | Description |
-| :---- | :---: | :-: | :---------- |
-| title1 | [Slide](https://test.dev/slides/title1),[v1](https://test.dev/slides/title1/v1/) | [PDF](https://test.dev/slides/title1.pdf),[v1](https://test.dev/slides/title1_v1.pdf) |  |
-| title2 |  -  | [PDF](https://test.dev/slides/uuid.pdf),[v1](https://test.dev/slides/uuid_v1.pdf) |  |
-| title3 | - | - |  |
-| title4 | [Slide](https://test.dev/slides/title4) | [PDF](https://test.dev/slides/title4.pdf),[v1](https://test.dev/slides/title4_v1.pdf) | タイトル4 |"));
+        assert!(result.contains("./title1/ogp.png"));
+        assert!(result.contains("./title1.pdf"));
+        assert!(result.contains("タイトル4"));
+        assert!(!result.contains("title2"));
+        assert!(!result.contains("uuid.pdf"));
+        assert!(!result.contains("title3"));
+        assert!(!result.contains("path_v1.pdf"));
     }
 }

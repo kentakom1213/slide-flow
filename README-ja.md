@@ -206,7 +206,7 @@ Marp スライドでは Marp CLI を呼び出し，HTML と PDF を生成しま�
 slide-flow prepare
 ```
 
-`prepare` はデフォルトで全管理対象スライドを対象にし，README・目次・文献情報の更新と差分ビルドを実行します．`--no-build` では公開成果物を変更せず，ソース側の準備だけを行います．対象と実行予定の処理は次で確認できます．
+`prepare` はデフォルトで全管理対象スライドを対象にし，目次・文献情報の更新と差分ビルドを実行します．README は手動管理に変更し，従来の `--no-refresh` オプションは廃止しました．`--no-build` では公開成果物を変更せず，ソース側の準備だけを行います．対象と実行予定の処理は次で確認できます．
 
 ```bash
 slide-flow prepare --dry-run
@@ -298,7 +298,7 @@ output/my-first-slide/pdf/index.html
 output/my-first-slide/pdf/v1/index.html
 ```
 
-公開用 README と `output/index.html` では alias URL が優先されます，redirect HTML には canonical link，Open Graph metadata，Twitter Card metadata，JavaScript redirect が入ります，
+公開用 `output/index.html` では alias URL が優先されます．Marp の canonical OGP 画像をサムネイルとして表示し，legacy と Ipe ではテキスト表示にフォールバックします．redirect HTML には canonical link，Open Graph metadata，Twitter Card metadata，JavaScript redirect が入ります，
 
 canonical と alias の PDF URL はどちらも HTML redirect page です，これにより，利用者が PDF に遷移する前に social crawler が OGP metadata を読めます，
 
