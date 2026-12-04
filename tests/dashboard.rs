@@ -28,6 +28,10 @@ fn private_catalog_contains_all_statuses_and_real_versions() {
     let secret = unlisted.conf.secret.as_ref().unwrap();
     assert!(html.contains(&format!("/{secret}/pdf/v1/")));
     assert!(html.contains(&format!("/{secret}/pdf/v2/")));
+    assert!(html.contains(&format!("/{secret}/ogp.png\"")));
+    assert!(html.contains("/public/ogp.png\""));
+    assert!(html.contains("referrerpolicy=\"no-referrer\""));
+    assert!(!html.contains("Contains unlisted slide URLs."));
     let draft = project.slides.iter().find(|s| s.conf.name == "draft").unwrap();
     assert!(!html.contains(draft.conf.secret.as_ref().unwrap()));
     assert!(!html.contains(&format!("/{secret}/pdf/v3/")));

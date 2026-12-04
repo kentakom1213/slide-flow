@@ -12,6 +12,7 @@ use anyhow::{bail, Context};
 use askama::Template;
 
 use crate::{
+    path::PublishPlan,
     project::Project,
     publish::{validate_output_dir, Publication},
 };
@@ -26,6 +27,7 @@ struct DashboardSlide {
     status: &'static str,
     kind: &'static str,
     links: SlideLinks,
+    ogp_url: String,
 }
 
 #[derive(Template)]
@@ -51,6 +53,15 @@ pub fn dashboard(project: &Project, output: Option<&Path>, open: bool) -> anyhow
             status: slide_status(project, slide),
             kind: slide_kind(slide),
             links: slide_links(project, slide)?,
+            ogp_url: if slide.conf.type_.is_marp() && !slide.conf.draft.unwrap_or(false) {
+                PublishPlan::for_slide(project, slide)
+                    .ogp_image_paths
+                    .first()
+                    .map(|path| format!("{}/{}", project.conf.base_url.trim_end_matches('/'), path))
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            },
         })
     }).collect::<anyhow::Result<Vec<_>>>()?;
     slides.sort_by(|a, b| b.name.cmp(&a.name));
