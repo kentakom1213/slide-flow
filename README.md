@@ -52,7 +52,7 @@ Slide commands:
 
 ```txt
 slide-flow slide add <NAME> [--secret | --public] [--draft] [--type <marp|ipe>]
-slide-flow slide show <NUMBER|DIR>
+slide-flow slide show [NUMBER|DIR]
 slide-flow slide archive <DIR>
 ```
 
@@ -146,9 +146,12 @@ slide-flow project list
 Show metadata and published URLs:
 
 ```bash
+slide-flow slide show
 slide-flow slide show 1
 slide-flow slide show src/my-first-slide
 ```
+
+Without a selector, `slide show` opens an interactive fuzzy search using `fzf` (optional; install it separately). Search by name or description and select a slide with Enter; Esc cancels. Candidates also show version, type and publication status. In non-interactive environments, specify a number or directory. Explicit selectors do not require `fzf`.
 
 Archive the current version before starting a new revision:
 

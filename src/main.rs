@@ -32,7 +32,7 @@ use slide_flow::{
         pre_commit::{
             prune_stale_outputs, refresh_project_files, refresh_project_readme, write_project_index,
         },
-        slide::show,
+        slide::{show, show_interactive},
         transaction::OutputTransaction,
         version::bump,
         workspace::BuildSession,
@@ -234,7 +234,10 @@ fn runner() -> anyhow::Result<()> {
                 draft,
                 type_.unwrap_or_default(),
             ),
-            SlidesCommands::Show { selector } => show(&project, &selector),
+            SlidesCommands::Show { selector } => match selector {
+                Some(selector) => show(&project, &selector),
+                None => show_interactive(&project),
+            },
             SlidesCommands::Archive { dir } => bump(&project, dir),
         },
     }

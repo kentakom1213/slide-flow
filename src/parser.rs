@@ -220,10 +220,10 @@ pub enum SlidesCommands {
         #[clap(long = "type")]
         type_: Option<SlideType>,
     },
-    /// Show slide details by list number or path
+    /// Show slide details (search interactively if no selector is given)
     Show {
-        /// slide number from `slides list` or slide path like `src/intro`
-        selector: String,
+        /// slide number from `project list` or slide path like `src/intro`
+        selector: Option<String>,
     },
     /// bump slide version and archive current contents
     Archive {
@@ -276,9 +276,33 @@ mod tests {
         match cmd.subcommand {
             SubCommands::Slide {
                 command: SlidesCommands::Show { selector },
-            } => assert_eq!(selector, "1"),
+            } => assert_eq!(selector.as_deref(), Some("1")),
             other => panic!("unexpected command: {other:?}"),
         }
+    }
+
+    #[test]
+    fn parses_slide_show_without_selector() {
+        let cmd = Cmd::try_parse_from(["slide-flow", "slide", "show"]).unwrap();
+
+        assert!(matches!(
+            cmd.subcommand,
+            SubCommands::Slide {
+                command: SlidesCommands::Show { selector: None },
+            }
+        ));
+    }
+
+    #[test]
+    fn parses_slide_show_with_path() {
+        let cmd = Cmd::try_parse_from(["slide-flow", "slide", "show", "src/intro"]).unwrap();
+
+        assert!(matches!(
+            cmd.subcommand,
+            SubCommands::Slide {
+                command: SlidesCommands::Show { selector: Some(selector) },
+            } if selector == "src/intro"
+        ));
     }
 
     #[test]

@@ -52,7 +52,7 @@ slide-flow migrate <COMMAND>
 
 ```txt
 slide-flow slide add <NAME> [--secret | --public] [--draft] [--type <marp|ipe>]
-slide-flow slide show <NUMBER|DIR>
+slide-flow slide show [NUMBER|DIR]
 slide-flow slide archive <DIR>
 ```
 
@@ -146,9 +146,12 @@ slide-flow project list
 メタデータと公開 URL を表示します，
 
 ```bash
+slide-flow slide show
 slide-flow slide show 1
 slide-flow slide show src/my-first-slide
 ```
+
+引数を省略すると，`fzf`（別途インストールが必要）によるインタラクティブ検索を開きます．名前や説明で検索し，Enter で選択，Esc でキャンセルできます．候補にはバージョン・形式・公開状態も表示されます．非対話環境では番号またはディレクトリを指定してください．明示的な指定では `fzf` は不要です．
 
 現在の版を保存して，新しい revision を始めます，
 
