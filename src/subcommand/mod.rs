@@ -1,6 +1,7 @@
 pub mod add;
 pub mod bib;
 pub mod build;
+pub mod dashboard;
 pub mod index;
 pub mod init;
 pub mod list;

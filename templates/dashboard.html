@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: http:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>{{ name }} · Private dashboard</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --background: #f6f7f9; --surface: #fff; --text: #20242d;
+    --muted: #596575; --border: #dce1e8; --accent: #205cb7;
+    --soft: #edf1f6; --warning: #805710; --public: #287348;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --background: #12161d; --surface: #1c222c; --text: #eef1f6;
+      --muted: #b1bdcc; --border: #354052; --accent: #99bdff;
+      --soft: #252e3a; --warning: #e9c37f; --public: #86d9a7;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--background); color: var(--text); font: 15px/1.55 system-ui, sans-serif; }
+  main { max-width: 1160px; margin: auto; padding: 36px 24px 64px; }
+  h1 { margin: 0; font-size: clamp(1.65rem, 4vw, 2.5rem); letter-spacing: -.03em; overflow-wrap: anywhere; }
+  .eyebrow { text-transform: uppercase; letter-spacing: .12em; font-weight: 600; color: var(--warning); font-size: .78rem; }
+  .meta, .muted { color: var(--muted); font-size: .85rem; }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 24px 0 16px; }
+  input, select, button {
+    color: var(--text); background: var(--surface); border: 1px solid var(--border);
+    border-radius: 7px; font: inherit; padding: 8px 10px;
+  }
+  input { flex: 1 1 260px; min-width: 0; }
+  button { cursor: pointer; }
+  #count { margin-left: auto; white-space: nowrap; }
+  #entries { display: grid; gap: 12px; }
+  .entry {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; overflow: hidden;
+  }
+  .row {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(112px, 190px) 85px 112px;
+    grid-template-areas: "name preview metadata links";
+    align-items: start; gap: 20px; padding: 16px 20px;
+  }
+  .name { grid-area: name; min-width: 0; }
+  .title { display: block; font-size: 1.04rem; line-height: 1.45; overflow-wrap: anywhere; }
+  .description { margin: 5px 0 0; color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .preview {
+    grid-area: preview; display: grid; place-items: center; aspect-ratio: 16 / 9;
+    overflow: hidden; background: var(--soft); color: var(--muted);
+    border: 1px solid var(--border); border-radius: 6px;
+  }
+  .preview img {
+    grid-area: 1 / 1; width: 100%; height: 100%; object-fit: contain;
+    background: var(--soft);
+  }
+  .placeholder { grid-area: 1 / 1; font-size: .75rem; font-weight: 600; letter-spacing: .08em; }
+  .metadata { grid-area: metadata; display: grid; gap: 3px; font-size: .85rem; }
+  .version { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .state { color: var(--muted); font-size: .85rem; }
+  .state[data-state="Public"] { color: var(--public); }
+  .state[data-state="Draft"] { color: var(--warning); }
+  .links { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; }
+  .latest { grid-area: links; display: grid; justify-items: stretch; gap: 7px; }
+  .link-pair { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; white-space: nowrap; }
+  .links a { color: var(--accent); text-decoration: none; font-size: .9rem; }
+  .links a:hover { text-decoration: underline; }
+  .copy {
+    display: inline-grid; place-items: center; flex: 0 0 auto;
+    color: var(--muted); background: transparent; border: 0; border-radius: 5px;
+    width: 30px; height: 30px; padding: 5px;
+  }
+  .copy svg { width: 16px; height: 16px; }
+  .copy:hover { background: var(--soft); color: var(--accent); }
+  .copy[data-copied="true"] { color: var(--public); }
+  details { padding: 0 20px 14px; }
+  summary { color: var(--muted); font-size: .85rem; cursor: pointer; width: fit-content; }
+  details[open] summary { margin-bottom: 12px; }
+  .path { overflow-wrap: anywhere; font-size: .8rem; margin: 12px 0; }
+  .versions { border-top: 1px solid var(--border); padding-top: 12px; display: grid; gap: 7px; }
+  .version-row { display: grid; grid-template-columns: 100px 1fr; align-items: center; gap: 8px; }
+  .version-row .link-pair { min-width: 85px; }
+  .empty { padding: 20px; color: var(--muted); text-align: center; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (max-width: 720px) {
+    main { padding: 24px 12px 40px; }
+    .row {
+      grid-template-columns: minmax(0, 1fr) minmax(90px, 36%);
+      grid-template-areas: "name preview" "metadata links";
+      gap: 12px; padding: 14px;
+    }
+    .metadata { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+    .latest { justify-self: stretch; }
+    details { padding: 0 14px 12px; }
+    #count { margin-left: 0; }
+    .copy { width: 36px; height: 36px; }
+  }
+  @media (max-width: 360px) {
+    .row { grid-template-columns: minmax(0, 1fr) minmax(90px, 38%); gap: 8px; }
+    .version-row { grid-template-columns: 75px 1fr; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">Private dashboard</div>
+    <h1>{{ name }}</h1>
+    <p class="meta">Generated <time id="generated" data-unix="{{ generated_unix }}">{{ generated_unix }} (Unix time)</time></p>
+  </header>
+  <div class="toolbar" id="toolbar" hidden>
+    <input id="query" type="search" aria-label="Search slides" placeholder="Search name, description or path…">
+    <select id="status" aria-label="Filter by status">
+      <option value="">All statuses</option><option>Public</option><option>Unlisted</option><option>Draft</option>
+    </select>
+    <select id="kind" aria-label="Filter by type">
+      <option value="">All types</option><option>Marp</option><option>Ipe</option>
+    </select>
+    <select id="sort" aria-label="Sort slides">
+      <option value="updated-desc" selected>Updated: newest first</option>
+      <option value="updated-asc">Updated: oldest first</option>
+      <option value="created-desc">Created: newest first</option>
+      <option value="created-asc">Created: oldest first</option>
+      <option value="name-desc">Name Z–A</option>
+      <option value="name-asc">Name A–Z</option>
+    </select>
+    <span class="muted" id="count" aria-live="polite"></span>
+  </div>
+  <div class="catalog">
+    <div id="entries">
+    {% for slide in slides %}
+    <article class="entry" data-status="{{ slide.status }}" data-kind="{{ slide.kind }}" data-created="{{ slide.created_unix }}" data-updated="{{ slide.updated_unix }}">
+      <div class="row">
+        <div class="name">
+          <strong class="title">{{ slide.name }}</strong>
+          {% if !slide.description.is_empty() %}<p class="description">{{ slide.description }}</p>{% endif %}
+        </div>
+        <div class="preview">
+          <span class="placeholder" aria-hidden="true">{% if slide.status == "Draft" %}DRAFT{% else %}{% if slide.kind == "Ipe" %}PDF{% else %}SLIDES{% endif %}{% endif %}</span>
+          {% if !slide.ogp_url.is_empty() %}<img src="{{ slide.ogp_url }}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">{% endif %}
+        </div>
+        <div class="metadata">
+          <span>{{ slide.kind }}</span>
+          <span class="version">v{{ slide.version }}</span>
+          <span class="state" data-state="{{ slide.status }}">{{ slide.status }}</span>
+        </div>
+        <div class="links latest">
+          {% if !slide.links.latest.html.is_empty() %}<span class="link-pair"><a href="{{ slide.links.latest.html }}" rel="noreferrer">HTML</a></span>{% endif %}
+          {% if !slide.links.latest.pdf.is_empty() %}<span class="link-pair"><a href="{{ slide.links.latest.pdf }}" rel="noreferrer">PDF</a></span>{% else %}<span class="muted">Not published</span>{% endif %}
+        </div>
+      </div>
+      <details>
+        <summary>View details</summary>
+        <p class="path muted">{{ slide.path }}</p>
+        <p class="muted">Created (Git): {% if slide.created_unix == 0 %}Unknown{% else %}<time class="slide-date" data-unix="{{ slide.created_unix }}">{{ slide.created_unix }} (Unix time)</time>{% endif %}</p>
+        <p class="muted">Updated (Git): {% if slide.updated_unix == 0 %}Unknown{% else %}<time class="slide-date" data-unix="{{ slide.updated_unix }}">{{ slide.updated_unix }} (Unix time)</time>{% endif %}</p>
+        <div class="versions">
+        {% for version in slide.links.versions %}
+          <div class="version-row">
+            <span>v{{ version.number }}{% if version.draft %} · Draft{% endif %}</span>
+            <div class="links">
+              {% if !version.urls.html.is_empty() %}<span class="link-pair"><a href="{{ version.urls.html }}" rel="noreferrer">HTML</a></span>{% endif %}
+              {% if !version.urls.pdf.is_empty() %}<span class="link-pair"><a href="{{ version.urls.pdf }}" rel="noreferrer">PDF</a></span>{% else %}<span class="muted">Not published</span>{% endif %}
+            </div>
+          </div>
+        {% endfor %}
+        </div>
+      </details>
+    </article>
+    {% endfor %}
+    </div>
+    <p class="empty" id="empty" {% if !slides.is_empty() %}hidden{% endif %}>No matching slides.</p>
+  </div>
+</main>
+<script>
+  const entries = document.getElementById('entries');
+  const cards = Array.from(entries.querySelectorAll('.entry'));
+  const query = document.getElementById('query');
+  const status = document.getElementById('status');
+  const kind = document.getElementById('kind');
+  const sort = document.getElementById('sort');
+  const count = document.getElementById('count');
+  const empty = document.getElementById('empty');
+  const normalize = value => value.normalize('NFKC').toLowerCase();
+  const searchable = new Map(cards.map(card => [card, normalize(card.textContent)]));
+  const title = card => card.querySelector('.title').textContent;
+  function filter() {
+    const terms = normalize(query.value).trim().split(/\s+/);
+    let visible = 0;
+    for (const card of cards) {
+      card.hidden = !(terms.every(term => searchable.get(card).includes(term))
+        && (!status.value || status.value === card.dataset.status)
+        && (!kind.value || kind.value === card.dataset.kind));
+      if (!card.hidden) visible++;
+    }
+    count.textContent = visible + ' / ' + cards.length + ' slides';
+    empty.hidden = visible !== 0;
+  }
+  function sortCards() {
+    const direction = sort.value.endsWith('-asc') ? 1 : -1;
+    const byName = (a, b) => title(a).localeCompare(title(b), undefined, {numeric: true});
+    cards.sort((a, b) => {
+      if (sort.value.startsWith('name-')) return direction * byName(a, b);
+      const key = sort.value.startsWith('updated-') ? 'updated' : 'created';
+      const x = Number(a.dataset[key]);
+      const y = Number(b.dataset[key]);
+      // Unknown dates stay last in either direction.
+      if (!x || !y) return Number(!x) - Number(!y) || byName(a, b);
+      return direction * (x - y) || byName(a, b);
+    });
+    for (const card of cards) entries.append(card);
+  }
+  for (const image of entries.querySelectorAll('.preview img')) {
+    const hideBroken = () => { image.hidden = true; };
+    image.addEventListener('error', hideBroken);
+    if (image.complete && !image.naturalWidth) hideBroken();
+  }
+  const copyIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
+  const checkIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>';
+  for (const link of entries.querySelectorAll('.link-pair a')) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'copy';
+    button.innerHTML = copyIcon;
+    const label = 'Copy ' + link.textContent + ' URL';
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    let timer;
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(link.href);
+        button.dataset.copied = 'true';
+        button.innerHTML = checkIcon;
+        button.title = 'Copied';
+        button.setAttribute('aria-label', 'Copied ' + link.textContent + ' URL');
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          delete button.dataset.copied;
+          button.innerHTML = copyIcon;
+          button.title = label;
+          button.setAttribute('aria-label', label);
+        }, 1300);
+      } catch {
+        window.prompt('Copy URL', link.href);
+      }
+    });
+    link.after(button);
+  }
+  document.getElementById('toolbar').hidden = false;
+  query.addEventListener('input', filter);
+  status.addEventListener('change', filter);
+  kind.addEventListener('change', filter);
+  sort.addEventListener('change', sortCards);
+  const time = document.getElementById('generated');
+  const date = new Date(Number(time.dataset.unix) * 1000);
+  time.dateTime = date.toISOString();
+  time.textContent = date.toLocaleString();
+  for (const created of entries.querySelectorAll('.slide-date')) {
+    const date = new Date(Number(created.dataset.unix) * 1000);
+    if (Number.isFinite(date.getTime())) {
+      created.dateTime = date.toISOString();
+      created.textContent = date.toLocaleString();
+    }
+  }
+  sortCards();
+  filter();
+</script>
+</body>
+</html>

@@ -62,6 +62,7 @@ slide-flow slide archive <DIR>
 slide-flow project list
 slide-flow project show
 slide-flow project refresh
+slide-flow project dashboard [--open] [--output FILE]
 ```
 
 画像と pruning 操作です，
@@ -404,3 +405,18 @@ slide-flow clean --all    # キャッシュと公開成果物を削除
 ```
 
 通常の `clean` では公開成果物を削除しません．キャッシュ削除は `.slide-flow/cache/` 内に限定しています．`.slide-flow/` と生成済み公開ディレクトリは Git の管理対象外にしてください．更新後の初回ビルドでは差分ビルド状態が再構築されます．既存の公開 URL の変更は不要です．`secret` は非掲載 URL であり，アクセス制御ではありません．`check`・`doctor` は画像・外部依存関係・ブラウザの完全な動作検証ではありません．
+
+
+### 非公開管理ページ
+
+Draft・Unlisted を含む全スライドの管理用 HTML を生成します．
+
+```sh
+slide-flow project dashboard
+slide-flow project dashboard --open
+slide-flow project dashboard --output /var/lib/slides-dashboard/index.html
+```
+
+既定の出力先は `.slide-flow/dashboard.html` です．出力先を指定する場合は親ディレクトリを作成しておいてください．限定公開 URL を含むため，公開ディレクトリや Git に含めないでください．Unix では権限 0600 の一時ファイルから置換します．通常のビルドからは独立した明示的な操作です．URL はローカル設定から計算され，公開先での動作確認は行いません．ブラウザ起動には macOS の `open`，Linux の `xdg-open` を使用します．
+
+既定の並び順は更新日時の降順です．スライドのディレクトリ（ソース・設定・画像・過去バージョンを含む）に対する最新コミットの author date を使用します．作成日時は `slide.toml` の初回追加コミット（名前変更も追跡）を使用します．いずれも Git 履歴に基づく近似であり，未コミットの編集は反映されません．日時不明のスライドは昇順・降順とも末尾に表示します．shallow clone では取得可能な更新履歴を使用し，作成日時は不明とします．名前順も選択できます．

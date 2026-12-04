@@ -24,14 +24,13 @@ use slide_flow::{
             copy_images_and_collect_assets, copy_ipe_pdf, write_alias_redirects,
             write_ipe_redirects,
         },
+        dashboard::dashboard,
         index::put_index,
         init::init,
         list::list,
         maintenance::{check_project, clean_project, doctor},
         migrate::{apply, plan, status, ApplyOptions},
-        pre_commit::{
-            prune_stale_outputs, refresh_project_files, write_project_index,
-        },
+        pre_commit::{prune_stale_outputs, refresh_project_files, write_project_index},
         slide::{show, show_interactive},
         transaction::OutputTransaction,
         version::bump,
@@ -157,6 +156,9 @@ fn runner() -> anyhow::Result<()> {
         ProjectCmd { command } => match command {
             ProjectCommands::List => list(&project),
             ProjectCommands::Show => show_project(&project),
+            ProjectCommands::Dashboard { output, open } => {
+                dashboard(&project, output.as_deref(), open)
+            }
             ProjectCommands::Refresh => {
                 validate_output_dir(&project)?;
                 let _session = BuildSession::new(&project)?;

@@ -1,6 +1,6 @@
 [package]
 name = "slide-flow"
-version = "0.7.1"
+version = "0.8.0"
 description = "A CLI tool for managing Marp markdown slide presentations."
 authors = ["Kenta Komoto"]
 license = "MIT"
@@ -30,7 +30,6 @@ toml = "0.8.19"
 unicode-width = "0.2"
 uuid = { version = "1.11.0", features = ["v4"] }
 
-[dev-dependencies]
 tempfile = "3.20.0"
 
 [target.'cfg(unix)'.dependencies]
