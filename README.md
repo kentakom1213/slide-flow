@@ -151,7 +151,7 @@ slide-flow slide show 1
 slide-flow slide show src/my-first-slide
 ```
 
-Without a selector, `slide show` opens an interactive fuzzy search using `fzf` (optional; install it separately). Search by name or description and select a slide with Enter; Esc cancels. Candidates also show version, type and publication status. In non-interactive environments, specify a number or directory. Explicit selectors do not require `fzf`.
+Without a selector, `slide show` opens a built-in interactive fuzzy search. Search by name or description and select a slide with Enter; Esc cancels. Candidates also show version, type and publication status. No external search tool is required. In non-interactive environments, specify a number or directory.
 
 Archive the current version before starting a new revision:
 

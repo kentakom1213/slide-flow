@@ -1,10 +1,11 @@
 use std::{
-    io::{self, IsTerminal, Write},
+    fmt,
+    io::{self, IsTerminal},
     path::Path,
-    process::{Command, Stdio},
 };
 
-use anyhow::{bail, Context};
+use anyhow::bail;
+use inquire::{InquireError, Select};
 
 use crate::{
     config::PathStrategy, path::PublishPlan, project::Project, slide::Slide,
@@ -28,6 +29,18 @@ pub fn show_interactive(project: &Project) -> anyhow::Result<()> {
     Ok(())
 }
 
+#[derive(Debug)]
+struct SlideCandidate {
+    index: usize,
+    label: String,
+}
+
+impl fmt::Display for SlideCandidate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.label)
+    }
+}
+
 fn select_slide(project: &Project) -> anyhow::Result<Option<Slide>> {
     if project.slides.is_empty() {
         bail!("No managed slides found");
@@ -37,46 +50,20 @@ fn select_slide(project: &Project) -> anyhow::Result<Option<Slide>> {
         .slides
         .iter()
         .enumerate()
-        .map(|(index, slide)| selection_row(project, index, slide))
-        .collect::<Vec<_>>()
-        .join("\n");
+        .map(|(index, slide)| SlideCandidate {
+            index,
+            label: selection_row(project, index, slide),
+        })
+        .collect::<Vec<_>>();
 
-    let mut child = Command::new("fzf")
-        .args([
-            "--no-multi",
-            "--height=40%",
-            "--layout=reverse",
-            "--prompt",
-            "Slide> ",
-        ])
-        // Do not allow user defaults to change the output format or selection behavior.
-        .env_remove("FZF_DEFAULT_OPTS")
-        .env_remove("FZF_DEFAULT_OPTS_FILE")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .spawn()
-        .context("Could not launch fzf; install fzf or specify a slide number or path")?;
-
-    let write_result = child
-        .stdin
-        .take()
-        .context("Could not open fzf input")?
-        .write_all(candidates.as_bytes());
-    let output = child.wait_with_output().context("Could not wait for fzf")?;
-
-    // Esc/Ctrl-C (130), or no selection (1), is a normal cancellation.
-    if matches!(output.status.code(), Some(1 | 130)) {
-        return Ok(None);
+    match Select::new("Slide:", candidates)
+        .with_help_message("Type to search, Enter to select, Esc to cancel")
+        .prompt()
+    {
+        Ok(candidate) => project.get_slide_by_index(candidate.index).map(Some),
+        Err(InquireError::OperationCanceled | InquireError::OperationInterrupted) => Ok(None),
+        Err(err) => Err(err.into()),
     }
-    if !output.status.success() {
-        bail!("fzf failed: {}", output.status);
-    }
-    write_result.context("Could not send slide candidates to fzf")?;
-
-    let selected = String::from_utf8(output.stdout).context("Invalid UTF-8 from fzf")?;
-    let number = selection_number(&selected)?;
-    Ok(Some(resolve_selector(project, &number.to_string())?))
 }
 
 fn selection_row(project: &Project, index: usize, slide: &Slide) -> String {
@@ -94,7 +81,7 @@ fn selection_row(project: &Project, index: usize, slide: &Slide) -> String {
     };
 
     format!(
-        "{}\t{}\tv{}\t{}\t{}\t{}",
+        "{}  {}  v{}  {}  {}  {}",
         index + 1,
         single_line(&slide.conf.name),
         slide.conf.version,
@@ -110,17 +97,6 @@ fn single_line(value: &str) -> String {
         .chars()
         .map(|ch| if ch.is_control() { ' ' } else { ch })
         .collect()
-}
-
-fn selection_number(selected: &str) -> anyhow::Result<usize> {
-    let (number, _) = selected.split_once('\t').context("Invalid fzf selection")?;
-    let number = number
-        .parse::<usize>()
-        .context("Invalid slide number from fzf")?;
-    if number == 0 {
-        bail!("Invalid slide number from fzf");
-    }
-    Ok(number)
 }
 
 fn resolve_selector(project: &Project, selector: &str) -> anyhow::Result<Slide> {
@@ -306,7 +282,7 @@ mod tests {
         subcommand::{add::add, init::init, version::bump},
     };
 
-    use super::{render, resolve_selector, selection_number, selection_row};
+    use super::{render, resolve_selector, selection_row, SlideCandidate};
 
     #[test]
     fn selection_rows_include_searchable_metadata_and_status() {
@@ -323,21 +299,22 @@ mod tests {
         slide.conf.description = Some("研究会\n概要\t詳細".to_string());
 
         let row = selection_row(&project, 0, &slide);
-        assert_eq!(row, "1\talpha\tv1\tMarp\tPublic\t研究会 概要 詳細");
-        assert_eq!(selection_number(&row).unwrap(), 1);
+        assert_eq!(row, "1  alpha  v1  Marp  Public  研究会 概要 詳細");
+        let candidate = SlideCandidate {
+            index: 0,
+            label: row,
+        };
+        assert_eq!(candidate.to_string(), "1  alpha  v1  Marp  Public  研究会 概要 詳細");
+        assert_eq!(
+            project.get_slide_by_index(candidate.index).unwrap().conf.name,
+            "alpha"
+        );
 
         let slide = project.get_slide_root(Path::new("src/beta")).unwrap();
-        assert!(selection_row(&project, 1, &slide).contains("\tIpe\tUnlisted\t"));
+        assert!(selection_row(&project, 1, &slide).contains("  Ipe  Unlisted  "));
 
         let slide = project.get_slide_root(Path::new("src/gamma")).unwrap();
-        assert!(selection_row(&project, 2, &slide).contains("\tMarp\tDraft\t"));
-    }
-
-    #[test]
-    fn selection_number_rejects_invalid_output() {
-        assert!(selection_number("").is_err());
-        assert!(selection_number("0\talpha").is_err());
-        assert!(selection_number("src/alpha\talpha").is_err());
+        assert!(selection_row(&project, 2, &slide).contains("  Marp  Draft  "));
     }
 
     #[test]
