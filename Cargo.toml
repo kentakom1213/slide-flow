@@ -1,6 +1,6 @@
 [package]
 name = "slide-flow"
-version = "0.6.0"
+version = "0.7.0"
 description = "A CLI tool for managing Marp markdown slide presentations."
 authors = ["Kenta Komoto"]
 license = "MIT"
@@ -20,12 +20,14 @@ clap = { version = "4.5.20", features = ["derive"] }
 colored = "2.1.0"
 either = "1.13.0"
 env_logger = "0.11.5"
+inquire = "0.7.5"
 itertools = "0.14.0"
 log = "0.4.22"
 regex = "1.11.1"
 serde = { version = "1.0.213", features = ["derive"] }
 tokio = { version = "1.43.0", features = ["full", "process", "sync"] }
 toml = "0.8.19"
+unicode-width = "0.2"
 uuid = { version = "1.11.0", features = ["v4"] }
 
 [dev-dependencies]

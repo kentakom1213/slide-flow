@@ -1,5 +1,7 @@
 use crate::{config::SlideType, project::Project};
 
+use super::table::format_rows;
+
 pub fn list(project: &Project) -> anyhow::Result<()> {
     println!("{}", render(project));
     Ok(())
@@ -24,27 +26,7 @@ fn render(project: &Project) -> String {
     }))
     .collect::<Vec<_>>();
 
-    let widths = (0..5)
-        .map(|idx| {
-            rows.iter()
-                .map(|row| display_width(&row[idx]))
-                .max()
-                .unwrap_or(0)
-        })
-        .collect::<Vec<_>>();
-
-    rows.iter()
-        .map(|row| {
-            row.iter()
-                .enumerate()
-                .map(|(idx, value)| pad_cell(value, widths[idx]))
-                .collect::<Vec<_>>()
-                .join("  ")
-                .trim_end()
-                .to_string()
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+    format_rows(&rows).join("\n")
 }
 
 fn slide_type_label(type_: &SlideType) -> &'static str {
@@ -52,18 +34,6 @@ fn slide_type_label(type_: &SlideType) -> &'static str {
         SlideType::Marp => "marp",
         SlideType::Ipe => "ipe",
     }
-}
-
-fn display_width(value: &str) -> usize {
-    value
-        .chars()
-        .map(|ch| if ch.is_ascii() { 1 } else { 2 })
-        .sum()
-}
-
-fn pad_cell(value: &str, width: usize) -> String {
-    let padding = width.saturating_sub(display_width(value));
-    format!("{value}{}", " ".repeat(padding))
 }
 
 #[cfg(test)]

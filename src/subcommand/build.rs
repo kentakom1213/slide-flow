@@ -546,7 +546,7 @@ pub fn build_html_commands_with_options<'a>(
                 project
                     .root_dir
                     .join(&project.conf.output_dir)
-                    .join(&output_stem)
+                    .join(output_stem)
                     .join("index.html"),
             )
             .arg("--title")
@@ -556,7 +556,7 @@ pub fn build_html_commands_with_options<'a>(
             .arg("--description")
             .arg(slide.conf.description.clone().unwrap_or_default())
             .arg("--bespoke.osc=false")
-            .arg(&input_path);
+            .arg(input_path);
 
         cmd
     };
@@ -780,7 +780,7 @@ pub fn write_alias_redirects(
                 project,
                 &format!("{}/v{}/ogp.png", plan.canonical_stem, version.conf.version),
             ),
-            &version,
+            version,
         )?;
     }
 
@@ -820,7 +820,7 @@ pub fn write_alias_redirects(
                     project,
                     &format!("{}/v{}/ogp.png", plan.canonical_stem, version.conf.version),
                 ),
-                &version,
+                version,
             )?;
 
             write_redirect(
@@ -834,7 +834,7 @@ pub fn write_alias_redirects(
                     project,
                     &format!("{}/v{}/ogp.png", plan.canonical_stem, version.conf.version),
                 ),
-                &version,
+                version,
             )?;
         }
     }

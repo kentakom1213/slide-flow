@@ -32,7 +32,7 @@ use slide_flow::{
         pre_commit::{
             prune_stale_outputs, refresh_project_files, refresh_project_readme, write_project_index,
         },
-        slide::show,
+        slide::{show, show_interactive},
         transaction::OutputTransaction,
         version::bump,
         workspace::BuildSession,
@@ -48,7 +48,9 @@ use std::{
 fn init_logger() {
     env_logger::Builder::new()
         .format(|buf, record| writeln!(buf, "[{}] {}", record.level(), record.args()))
-        .filter(None, log::LevelFilter::Trace)
+        .filter_level(log::LevelFilter::Warn)
+        .filter_module("slide_flow", log::LevelFilter::Info)
+        .parse_default_env()
         .init();
 }
 
@@ -234,7 +236,10 @@ fn runner() -> anyhow::Result<()> {
                 draft,
                 type_.unwrap_or_default(),
             ),
-            SlidesCommands::Show { selector } => show(&project, &selector),
+            SlidesCommands::Show { selector, verbose } => match selector {
+                Some(selector) => show(&project, &selector, verbose),
+                None => show_interactive(&project, verbose),
+            },
             SlidesCommands::Archive { dir } => bump(&project, dir),
         },
     }

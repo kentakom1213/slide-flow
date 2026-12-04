@@ -52,7 +52,7 @@ Slide commands:
 
 ```txt
 slide-flow slide add <NAME> [--secret | --public] [--draft] [--type <marp|ipe>]
-slide-flow slide show <NUMBER|DIR>
+slide-flow slide show [NUMBER|DIR] [--verbose]
 slide-flow slide archive <DIR>
 ```
 
@@ -146,9 +146,14 @@ slide-flow project list
 Show metadata and published URLs:
 
 ```bash
+slide-flow slide show
 slide-flow slide show 1
 slide-flow slide show src/my-first-slide
 ```
+
+Without a selector, `slide show` opens a built-in interactive fuzzy search. Search by name or description and select a slide with Enter; Esc cancels. Candidates also show version, type and publication status. No external search tool is required. In non-interactive environments, specify a number or directory.
+
+The default output shows the slide summary, configured latest URLs and version-specific URLs (newest first). Use `slide-flow slide show --verbose` to retain the original raw metadata and full URL listing. URLs are derived from local metadata; deployment is not checked.
 
 Archive the current version before starting a new revision:
 

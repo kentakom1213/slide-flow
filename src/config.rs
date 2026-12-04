@@ -151,16 +151,10 @@ impl Default for SvgImageConf {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct WebpImageConf {
     #[serde(default)]
     pub enabled: bool,
-}
-
-impl Default for WebpImageConf {
-    fn default() -> Self {
-        Self { enabled: false }
-    }
 }
 
 fn default_true() -> bool {
@@ -237,17 +231,12 @@ impl Default for BuildConf {
 }
 
 /// strategy for published paths
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PathStrategy {
+    #[default]
     Legacy,
     CanonicalWithRedirects,
-}
-
-impl Default for PathStrategy {
-    fn default() -> Self {
-        Self::Legacy
-    }
 }
 
 /// configuration for slide
@@ -370,7 +359,7 @@ mod test_config {
             path_strategy = "legacy"
         "##;
 
-        let config: ProjectConf = toml::from_str(&config_example).unwrap();
+        let config: ProjectConf = toml::from_str(config_example).unwrap();
 
         println!("{:#?}", config);
         assert_eq!(config.build.path_strategy, PathStrategy::Legacy);
@@ -388,7 +377,7 @@ mod test_config {
             path_strategy = "canonical-with-redirects"
         "###;
 
-        let config: SlideConf = toml::from_str(&config_example).unwrap();
+        let config: SlideConf = toml::from_str(config_example).unwrap();
 
         println!("{:#?}", config);
         assert_eq!(
@@ -424,7 +413,7 @@ mod test_config {
             url = "https://doi.org/yyyy"
         "###;
 
-        let config: SlideConf = toml::from_str(&config_example).unwrap();
+        let config: SlideConf = toml::from_str(config_example).unwrap();
 
         println!("{:#?}", config);
 
