@@ -120,15 +120,18 @@
     <select id="kind" aria-label="Filter by type">
       <option value="">All types</option><option>Marp</option><option>Ipe</option>
     </select>
-    <select id="sort" aria-label="Sort by name">
-      <option value="desc">Name Z–A</option><option value="asc">Name A–Z</option>
+    <select id="sort" aria-label="Sort slides">
+      <option value="created-desc" selected>Created: newest first</option>
+      <option value="created-asc">Created: oldest first</option>
+      <option value="name-desc">Name Z–A</option>
+      <option value="name-asc">Name A–Z</option>
     </select>
     <span class="muted" id="count" aria-live="polite"></span>
   </div>
   <div class="catalog">
     <div id="entries">
     {% for slide in slides %}
-    <article class="entry" data-status="{{ slide.status }}" data-kind="{{ slide.kind }}">
+    <article class="entry" data-status="{{ slide.status }}" data-kind="{{ slide.kind }}" data-created="{{ slide.created_unix }}">
       <div class="row">
         <div class="name">
           <strong class="title">{{ slide.name }}</strong>
@@ -151,6 +154,7 @@
       <details>
         <summary>View details</summary>
         <p class="path muted">{{ slide.path }}</p>
+        <p class="muted">Created (Git): {% if slide.created_unix == 0 %}Unknown{% else %}<time class="created" data-unix="{{ slide.created_unix }}">{{ slide.created_unix }} (Unix time)</time>{% endif %}</p>
         <div class="versions">
         {% for version in slide.links.versions %}
           <div class="version-row">
@@ -194,8 +198,16 @@
     empty.hidden = visible !== 0;
   }
   function sortCards() {
-    const direction = sort.value === 'asc' ? 1 : -1;
-    cards.sort((a, b) => direction * title(a).localeCompare(title(b), undefined, {numeric: true}));
+    const direction = sort.value.endsWith('-asc') ? 1 : -1;
+    const byName = (a, b) => title(a).localeCompare(title(b), undefined, {numeric: true});
+    cards.sort((a, b) => {
+      if (!sort.value.startsWith('created-')) return direction * byName(a, b);
+      const x = Number(a.dataset.created);
+      const y = Number(b.dataset.created);
+      // Unknown dates stay last in either direction.
+      if (!x || !y) return Number(!x) - Number(!y) || byName(a, b);
+      return direction * (x - y) || byName(a, b);
+    });
     for (const card of cards) entries.append(card);
   }
   for (const image of entries.querySelectorAll('.preview img')) {
@@ -243,6 +255,14 @@
   const date = new Date(Number(time.dataset.unix) * 1000);
   time.dateTime = date.toISOString();
   time.textContent = date.toLocaleString();
+  for (const created of entries.querySelectorAll('.created')) {
+    const date = new Date(Number(created.dataset.unix) * 1000);
+    if (Number.isFinite(date.getTime())) {
+      created.dateTime = date.toISOString();
+      created.textContent = date.toLocaleString();
+    }
+  }
+  sortCards();
   filter();
 </script>
 </body>

@@ -432,3 +432,5 @@ slide-flow project dashboard --output /var/lib/slides-dashboard/index.html
 ```
 
 The default destination is `.slide-flow/dashboard.html`. Explicit output parents must already exist. Keep the dashboard outside public output and Git; it includes unlisted URLs. On Unix the file is replaced with a private 0600 temporary file. Generation is explicit and does not run as part of build. Serve it only over an access-controlled private network. URLs are computed from local metadata, not verified against the deployment. The browser opener uses `open` on macOS and `xdg-open` on Linux.
+
+The default sort is newest creation date first, using the author timestamp of the first Git addition of each slide's `slide.toml` (following renames). This is a Git-history approximation of creation time, not a filesystem timestamp. Slides without a recorded addition, including uncommitted slides, and slides in shallow clones are treated as unknown and sorted last in both date sort directions. Name sorting remains available.

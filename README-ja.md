@@ -418,3 +418,5 @@ slide-flow project dashboard --output /var/lib/slides-dashboard/index.html
 ```
 
 既定の出力先は `.slide-flow/dashboard.html` です．出力先を指定する場合は親ディレクトリを作成しておいてください．限定公開 URL を含むため，公開ディレクトリや Git に含めないでください．Unix では権限 0600 の一時ファイルから置換します．通常のビルドからは独立した明示的な操作です．URL はローカル設定から計算され，公開先での動作確認は行いません．ブラウザ起動には macOS の `open`，Linux の `xdg-open` を使用します．
+
+既定の並び順は作成日時の降順です．`slide.toml` が Git に最初に追加されたコミットの author date（名前変更も追跡）を作成日時の目安にします．未コミットのスライドなど履歴を取得できない場合や shallow clone では日時不明とし，日時の昇順・降順とも末尾に表示します．名前順も選択できます．

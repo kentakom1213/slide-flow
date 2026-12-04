@@ -76,3 +76,51 @@ fn cli_can_write_to_external_directory() {
     assert!(result.status.success(), "{:?}", result);
     assert!(fs::read_to_string(output).unwrap().contains("Private dashboard"));
 }
+
+#[test]
+fn dashboard_defaults_to_newest_git_creation_date() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    init(root).unwrap();
+
+    let git = |args: &[&str], date: &str| {
+        let output = Command::new("git")
+            .current_dir(root)
+            .args(["-c", "user.name=Dashboard Test", "-c", "user.email=test@example.com",
+                "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"])
+            .args(args)
+            .env("GIT_AUTHOR_DATE", date)
+            .env("GIT_COMMITTER_DATE", date)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{:?}", output);
+    };
+
+    let old = "2024-01-01T00:00:00Z";
+    let new = "2024-01-02T00:00:00Z";
+    let edited = "2024-01-03T00:00:00Z";
+    git(&["init", "-q"], old);
+    let project = Project::get(root.to_path_buf()).unwrap();
+    add(&project, "z-old".into(), false, false, SlideType::Marp).unwrap();
+    git(&["add", "--", "src/z-old"], old);
+    git(&["commit", "-qm", "Add old slide"], old);
+    add(&project, "a-new".into(), false, false, SlideType::Marp).unwrap();
+    git(&["add", "--", "src/a-new"], new);
+    git(&["commit", "-qm", "Add new slide"], new);
+    fs::write(root.join("src/z-old/slide.md"), "# edited").unwrap();
+    git(&["add", "--", "src/z-old"], edited);
+    git(&["commit", "-qm", "Edit old slide"], edited);
+    add(&project, "zz-untracked".into(), false, false, SlideType::Marp).unwrap();
+
+    let project = Project::get(root.to_path_buf()).unwrap();
+    dashboard(&project, None, false).unwrap();
+    let html = fs::read_to_string(root.join(".slide-flow/dashboard.html")).unwrap();
+    assert!(html.contains("value=\"created-desc\" selected"));
+    assert!(html.contains("data-created=\"1704067200\""));
+    assert!(html.contains("data-created=\"1704153600\""));
+    assert!(html.contains("data-created=\"0\""));
+    let new = html.find("class=\"title\">a-new</strong>").unwrap();
+    let old = html.find("class=\"title\">z-old</strong>").unwrap();
+    let unknown = html.find("class=\"title\">zz-untracked</strong>").unwrap();
+    assert!(new < old && old < unknown);
+}

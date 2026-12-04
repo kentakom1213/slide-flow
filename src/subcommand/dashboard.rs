@@ -24,6 +24,7 @@ struct DashboardSlide {
     description: String,
     path: String,
     version: u8,
+    created_unix: u64,
     status: &'static str,
     kind: &'static str,
     links: SlideLinks,
@@ -44,12 +45,18 @@ pub fn dashboard(project: &Project, output: Option<&Path>, open: bool) -> anyhow
         bail!("dashboard requires an HTTP(S) base_url");
     }
     let path = output_path(project, output)?;
+    let full_history = has_full_git_history(&project.root_dir);
     let mut slides = project.slides.iter().map(|slide| {
         Ok(DashboardSlide {
             name: slide.conf.name.clone(),
             description: slide.conf.description.clone().unwrap_or_default(),
             path: slide.dir.strip_prefix(&project.root_dir).unwrap_or(&slide.dir).display().to_string(),
             version: slide.conf.version,
+            created_unix: if full_history {
+                git_created_at(&project.root_dir, &slide.dir.join("slide.toml")).unwrap_or(0)
+            } else {
+                0
+            },
             status: slide_status(project, slide),
             kind: slide_kind(slide),
             links: slide_links(project, slide)?,
@@ -64,7 +71,12 @@ pub fn dashboard(project: &Project, output: Option<&Path>, open: bool) -> anyhow
             },
         })
     }).collect::<anyhow::Result<Vec<_>>>()?;
-    slides.sort_by(|a, b| b.name.cmp(&a.name));
+    slides.sort_by(|a, b| {
+        b.created_unix
+            .cmp(&a.created_unix)
+            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| a.path.cmp(&b.path))
+    });
     let html = DashboardTemplate {
         name: &project.conf.name,
         slides: &slides,
@@ -83,6 +95,36 @@ pub fn dashboard(project: &Project, output: Option<&Path>, open: bool) -> anyhow
         open_browser(&path)?;
     }
     Ok(())
+}
+
+// Filesystem birth/modified times change when a repository is cloned.
+fn has_full_git_history(root: &Path) -> bool {
+    Command::new("git")
+        .current_dir(root)
+        .args(["rev-parse", "--is-shallow-repository"])
+        .output()
+        .is_ok_and(|output| {
+            output.status.success() && String::from_utf8_lossy(&output.stdout).trim() == "false"
+        })
+}
+
+fn git_created_at(root: &Path, config: &Path) -> Option<u64> {
+    let relative = config.strip_prefix(root).ok()?;
+    let output = Command::new("git")
+        .current_dir(root)
+        .args(["--literal-pathspecs", "log", "--follow", "--diff-filter=A", "--format=%at", "--"])
+        .arg(relative)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    // git log lists commits newest first; use the earliest addition,
+    // following configuration-file renames.
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| line.trim().parse::<u64>().ok())
+        .last()
 }
 
 fn output_path(project: &Project, requested: Option<&Path>) -> anyhow::Result<PathBuf> {
